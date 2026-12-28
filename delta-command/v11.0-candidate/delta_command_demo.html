@@ -1,0 +1,2946 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>断层指挥部 · v11.0</title>
+<style>
+  :root {
+    --bg: #0F141A;
+    --panel: rgba(16, 22, 30, 0.92);
+    --panel-solid: #131A23;
+    --border: rgba(255, 255, 255, 0.14);
+    --blue: #2D8EFF;
+    --red: #FF4D2E;
+    --cyan: #2EE6D6;
+    --green: #3DD68C;
+    --gold: #FFD166;
+    --purple: #C792EA;
+    --text: #EEF2F6;
+    --muted: #93A0B0;
+  }
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: var(--bg); color: var(--text);
+    font-family: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  #app { position: relative; width: 100vw; height: 100vh; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; cursor: pointer; }
+
+  /* Sandtable Freeze Frame */
+  #phase-frame {
+    position: absolute; inset: 0; pointer-events: none; z-index: 4;
+    border: 3px solid transparent; transition: border-color .15s, box-shadow .15s;
+  }
+  #phase-frame.planning {
+    border-color: rgba(255, 209, 102, 0.72);
+    box-shadow: inset 0 0 36px rgba(255, 209, 102, 0.14);
+  }
+
+  /* Game-Native Tactical Vignette */
+  #app::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 3;
+    background: radial-gradient(ellipse at center, transparent 58%, rgba(6,9,13,0.48) 100%);
+  }
+
+  /* Top Slim Tactical Bar (Game HUD, not webpage pills) */
+  #hud-top {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 12; height: 42px;
+    padding: 0 12px; display: flex; align-items: center; justify-content: space-between;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgba(8,11,16,0.78) 0%, rgba(8,11,16,0) 100%);
+  }
+  .pill {
+    pointer-events: auto; background: rgba(11,15,21,0.82);
+    border: 1px solid rgba(255,255,255,0.14); border-top: 2px solid rgba(255,209,102,0.45);
+    padding: 3px 8px; display: flex; align-items: center; gap: 6px; font-size: 11px;
+    clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  }
+  .phase-badge {
+    font-size: 9.5px; font-weight: 800; letter-spacing: 0.8px; padding: 1px 5px;
+    background: rgba(255,209,102,0.14); color: var(--gold); border-left: 2px solid var(--gold);
+  }
+  .phase-badge.live {
+    background: rgba(61,214,140,0.14); color: var(--green); border-left-color: var(--green);
+  }
+  #momentum-wrap {
+    min-width: 240px; max-width: 340px; flex: 0 1 320px; flex-direction: column;
+    align-items: stretch; gap: 2px; border-top-color: rgba(255,255,255,0.22);
+    padding: 3px 10px 4px;
+  }
+  .mom-labels {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 10.5px; font-weight: 800; font-family: "JetBrains Mono", monospace; letter-spacing: 0.4px;
+  }
+  .mom-bar { height: 5px; background: rgba(255,255,255,0.09); overflow: hidden; display: flex; }
+  #bar-blue { background: linear-gradient(90deg, #1E6CE0, #55A8FF); height: 100%; transition: width .2s; }
+  #bar-red { background: linear-gradient(90deg, #FF7052, #D9321C); height: 100%; margin-left: auto; transition: width .2s; }
+
+  .btn {
+    background: rgba(22,29,39,0.88); border: 1px solid rgba(255,255,255,0.16); color: var(--text);
+    padding: 3px 7px; font-size: 10.5px; font-weight: 700; cursor: pointer;
+    letter-spacing: 0.3px; transition: all .1s;
+    clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
+  }
+  .btn:hover { background: rgba(42,54,70,0.95); border-color: rgba(255,209,102,0.5); }
+  .btn.active { background: rgba(46,230,214,0.22); border-color: var(--cyan); color: var(--cyan); }
+  .btn.primary {
+    background: var(--gold); color: #0B0F14; border-color: var(--gold); font-weight: 900;
+  }
+  .btn.primary.running {
+    background: rgba(61,214,140,0.18); color: var(--green); border-color: var(--green);
+  }
+
+  /* Tactical Radio Callout (minimal floating text, no chunky box) */
+  #radio-toast {
+    position: absolute; top: 48px; left: 50%; transform: translateX(-50%);
+    z-index: 14; pointer-events: none;
+    background: rgba(9,13,18,0.86); border-left: 3px solid var(--gold); color: var(--gold);
+    padding: 3px 12px; font-size: 11px; font-weight: 700; letter-spacing: 0.4px;
+    opacity: 0; transition: opacity .15s; white-space: nowrap;
+  }
+  #radio-toast.show { opacity: 1; }
+  #radio-toast.urgent { border-left-color: var(--red); color: #FF8E7A; }
+
+  /* Slim Bottom Game Dock */
+  #hud-bottom {
+    position: absolute; bottom: 0; left: 0; right: 0; z-index: 12;
+    padding: 0 12px 10px; display: flex; align-items: flex-end; justify-content: space-between; gap: 8px;
+    pointer-events: none;
+    background: linear-gradient(0deg, rgba(8,11,16,0.72) 0%, rgba(8,11,16,0) 100%);
+  }
+  #squad-strip { display: flex; gap: 5px; pointer-events: auto; }
+  .sq-card {
+    width: 108px; background: rgba(11,15,21,0.86);
+    border: 1px solid rgba(255,255,255,0.14); border-bottom: 2px solid rgba(45,142,255,0.55);
+    padding: 4px 6px; cursor: pointer; transition: border-color .1s, transform .1s, background .1s;
+    clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
+  }
+  .sq-card:hover { border-color: rgba(45,142,255,0.75); }
+  .sq-card.selected {
+    border-color: var(--gold); border-bottom-color: var(--gold); transform: translateY(-2px);
+    background: rgba(20,28,39,0.95);
+  }
+  .sq-head { display: flex; justify-content: space-between; align-items: center; font-size: 10px; font-weight: 800; letter-spacing: 0.3px; }
+  .sq-key { background: rgba(255,255,255,0.12); color: var(--gold); font-size: 9px; padding: 0 3px; margin-right: 3px; font-family: monospace; }
+  .sq-meta { font-size: 8.5px; color: #9FB0C3; margin: 1px 0 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sq-dots { display: flex; gap: 2px; align-items: center; }
+  .dot {
+    font-size: 8px; font-weight: 800; padding: 0 3px;
+    background: rgba(45,142,255,0.22); color: #B8DCFF; border: 1px solid rgba(45,142,255,0.4);
+  }
+  .dot.downed { background: rgba(255,209,102,0.24); color: var(--gold); border-color: var(--gold); }
+  .dot.dead { background: rgba(255,77,46,0.12); color: #6E7A88; border-color: #3E4855; text-decoration: line-through; }
+  .sq-tag { margin-left: auto; font-size: 8.5px; font-weight: 900; color: var(--green); }
+
+  #support-strip {
+    pointer-events: auto; display: flex; gap: 4px; align-items: center;
+  }
+  .sup-btn {
+    background: rgba(11,15,21,0.88); border: 1px solid rgba(255,255,255,0.16);
+    border-top: 2px solid rgba(255,255,255,0.22); color: var(--text);
+    padding: 4px 8px; font-size: 10px; font-weight: 800; letter-spacing: 0.3px;
+    cursor: pointer; display: flex; flex-direction: column; align-items: center; min-width: 58px;
+    clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+    transition: all .1s;
+  }
+  .sup-btn span { font-size: 8px; color: var(--muted); font-weight: 600; margin-top: 1px; font-family: monospace; }
+  .sup-btn.active { border-color: var(--cyan); border-top-color: var(--cyan); background: rgba(46,230,214,0.2); color: var(--cyan); }
+  .sup-btn.go.ready { border-color: var(--green); border-top-color: var(--green); background: rgba(61,214,140,0.2); color: var(--green); }
+  .sup-btn:hover:not(:disabled) { border-color: var(--gold); }
+  .sup-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+  /* Floating Sandtable Deployment Card (Position-First!) */
+  #deploy-popover {
+    position: absolute; z-index: 22; width: 268px;
+    background: rgba(15, 21, 29, 0.97); border: 1px solid rgba(255,209,102,0.65);
+    border-radius: 1px; padding: 10px 11px;
+    box-shadow: 0 16px 40px rgba(0,0,0,0.6); backdrop-filter: blur(8px);
+  }
+  #deploy-popover.hidden { display: none; }
+  .dp-head { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 5px; margin-bottom: 6px; }
+  .dp-title { font-size: 13px; font-weight: 800; color: var(--gold); }
+  .dp-chip { font-size: 9.5px; padding: 1px 5px; border-radius: 1px; background: rgba(255,255,255,0.09); color: var(--cyan); font-weight: 700; }
+  .dp-close { background: none; border: none; color: var(--muted); font-size: 16px; cursor: pointer; padding: 0 3px; }
+  .dp-desc { font-size: 10px; color: #C2CEDB; margin-bottom: 6px; line-height: 1.35; }
+  .dp-lbl { font-size: 9.5px; color: var(--muted); margin: 6px 0 3px; font-weight: 700; }
+  .dp-grid5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
+  .dp-grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
+  .dp-btn {
+    padding: 5px 2px; border-radius: 1px; font-size: 10px; font-weight: 700;
+    background: #1B2430; border: 1px solid rgba(255,255,255,0.14); color: var(--text); cursor: pointer; text-align: center;
+  }
+  .dp-btn.active { background: rgba(45,142,255,0.28); border-color: var(--blue); color: #fff; }
+  .dp-btn.t-ASSAULT.active { background: rgba(45,142,255,0.25); border-color: var(--blue); color: #9FD0FF; }
+  .dp-btn.t-HOLD.active { background: rgba(46,230,214,0.2); border-color: var(--cyan); color: #9BF8EE; }
+  .dp-btn.t-STEALTH.active { background: rgba(199,146,234,0.22); border-color: var(--purple); color: #E8CEF9; }
+  .dp-btn.t-AMBUSH.active { background: rgba(255,209,102,0.22); border-color: var(--gold); color: #FFE8A3; }
+  .dp-synergy {
+    margin-top: 6px; padding: 4px 6px; border-radius: 1px; font-size: 10px;
+    background: rgba(61,214,140,0.12); border: 1px solid rgba(61,214,140,0.35); color: #A6F0CB;
+  }
+  .dp-row { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+  .dp-dir {
+    width: 26px; height: 24px; border-radius: 1px; border: 1px solid rgba(255,255,255,0.14);
+    background: #1B2430; color: var(--text); cursor: pointer; font-weight: 800; font-size: 12px;
+  }
+  .dp-dir.active { border-color: var(--gold); background: rgba(255,209,102,0.24); color: var(--gold); }
+  .dp-go {
+    flex: 1; height: 24px; border-radius: 1px; font-size: 10px; font-weight: 700;
+    border: 1px solid rgba(61,214,140,0.45); background: #1B2430; color: var(--muted); cursor: pointer;
+  }
+  .dp-go.active { background: rgba(61,214,140,0.22); border-color: var(--green); color: var(--green); }
+  .dp-foot { display: flex; justify-content: space-between; margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.08); }
+
+  /* Collapsible Tech Framework Inspector Drawer (F2) */
+  #tech-drawer {
+    position: absolute; top: 52px; right: 8px; width: 310px; max-height: calc(100vh - 140px);
+    overflow-y: auto; z-index: 21;
+    background: rgba(13, 18, 25, 0.96); border: 1px solid rgba(46,230,214,0.45);
+    border-radius: 1px; padding: 10px 12px; font-size: 11px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.55); backdrop-filter: blur(8px);
+  }
+  #tech-drawer.hidden { display: none; }
+  .td-sec { margin-bottom: 9px; padding-bottom: 7px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+  .td-h { font-size: 10.5px; font-weight: 800; color: var(--cyan); margin-bottom: 4px; display: flex; justify-content: space-between; }
+  .td-kv { display: flex; justify-content: space-between; font-size: 10px; color: #C2CEDB; margin: 2px 0; font-family: ui-monospace, SFMono-Regular, monospace; }
+  .td-ok { color: var(--green); font-weight: 700; }
+  .td-log { font-family: ui-monospace, monospace; font-size: 9.5px; color: #9DB1C7; line-height: 1.4; max-height: 110px; overflow-y: auto; background: rgba(0,0,0,0.28); padding: 5px; border-radius: 1px; }
+
+  /* Modals */
+  .modal-bg {
+    position: absolute; inset: 0; background: linear-gradient(135deg, rgba(11,15,21,0.72), rgba(14,20,28,0.52));
+    backdrop-filter: blur(3px);
+    z-index: 30; display: flex; align-items: center; justify-content: center; padding: 12px;
+  }
+  .showcase-card {
+    background: linear-gradient(180deg, rgba(18,24,33,0.94), rgba(12,17,24,0.96));
+    border: 1px solid rgba(255,209,102,0.38);
+    box-shadow: 0 28px 80px rgba(0,0,0,0.68), inset 0 1px 0 rgba(255,255,255,0.08);
+  }
+  .eyebrow {
+    font-size: 10px; font-weight: 800; letter-spacing: 2px; color: var(--gold);
+    text-transform: uppercase; margin-bottom: 4px;
+  }
+  .modal-bg.hidden { display: none; }
+  .modal {
+    width: 100%; max-width: 780px; max-height: 92vh; overflow-y: auto;
+    background: var(--panel-solid); border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 1px; padding: 16px 18px; box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+  }
+  .modal h1 { margin: 0 0 4px; font-size: 18px; }
+  .modal .sub { margin: 0 0 12px; font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+  .preset-row { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; align-items: center; }
+  .lo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 8px; }
+  .lo-card { background: #19222E; border: 1px solid var(--border); border-radius: 1px; padding: 9px; }
+  .lo-title { display: flex; justify-content: space-between; font-size: 12px; font-weight: 800; margin-bottom: 6px; }
+  .lo-slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 5px; }
+  .slot-btn {
+    padding: 6px 2px; border-radius: 1px; font-size: 10.5px; font-weight: 700; cursor: pointer;
+    border: 1px solid rgba(45,142,255,0.4); background: rgba(45,142,255,0.14); color: #CFE6FF;
+  }
+  .slot-btn.cls-SUPPORT { border-color: rgba(61,214,140,0.55); background: rgba(61,214,140,0.14); color: #BFF5DA; }
+  .slot-btn.cls-ENGINEER { border-color: rgba(255,209,102,0.55); background: rgba(255,209,102,0.14); color: #FFEAB8; }
+  .slot-btn.cls-RECON { border-color: rgba(46,230,214,0.55); background: rgba(46,230,214,0.14); color: #BDF7F1; }
+  .lo-warn { font-size: 9.5px; color: var(--gold); min-height: 13px; }
+  .modal-foot { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .recap-box { background: #19222E; border-left: 3px solid var(--gold); padding: 9px 11px; border-radius: 1px; font-size: 12.5px; margin: 8px 0; }
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 7px; margin-top: 8px; }
+  .stat-tile { background: #19222E; border: 1px solid var(--border); border-radius: 1px; padding: 7px 9px; }
+  .stat-tile .k { font-size: 10px; color: var(--muted); }
+  .stat-tile .v { font-size: 17px; font-weight: 800; margin-top: 2px; }
+
+  @media (max-width: 780px) {
+    .sq-card { width: 112px; padding: 4px 5px; }
+    #tech-drawer { width: calc(100vw - 16px); }
+  }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
+</head>
+<body>
+<div id="app">
+  <canvas id="game"></canvas>
+  <canvas id="game3d" style="display:none;position:absolute;inset:0;width:100%;height:100%;cursor:pointer;"></canvas>
+  <div id="phase-frame"></div>
+
+  <div id="hud-top">
+    <div class="pill">
+      <strong style="color:var(--blue)">断层指挥部</strong>
+      <span class="phase-badge" id="phase-badge">沙盘布阵</span>
+      <button class="btn" id="btn-map" style="padding:2px 6px;font-size:10px;color:var(--gold);border-color:rgba(255,209,102,0.4);" title="切换关卡类型">断层高地 ⇄</button>
+      <span id="obj-owner" style="color:var(--muted)">A: 敌控</span>
+    </div>
+
+    <div class="pill" id="momentum-wrap">
+      <div class="mom-labels">
+        <span style="color:var(--blue)" id="lbl-blue">我方 100</span>
+        <span style="color:var(--muted)" id="lbl-time">00:00</span>
+        <span style="color:var(--red)" id="lbl-red">敌方 100</span>
+      </div>
+      <div class="mom-bar">
+        <div id="bar-blue" style="width:50%"></div>
+        <div id="bar-red" style="width:50%"></div>
+      </div>
+    </div>
+
+    <div class="pill">
+      <button class="btn primary" id="btn-phase">▶ SPACE</button>
+      <button class="btn" id="btn-speed">1x</button>
+      <button class="btn" id="btn-xray" title="Tab 地道透视">TAB</button>
+      <button class="btn active" id="btn-view3d" title="V 切换 自动(缩放) / 2D 平面 / 3D 立体">自动 1.0x</button>
+      <button class="btn" id="btn-shake" title="开关微震屏 (减少闪震)">震</button>
+      <button class="btn" id="btn-mute" title="开关音效">🔊</button>
+      <button class="btn" id="btn-reset" title="重编小队">↻</button>
+      <button class="btn" id="btn-tech" title="F2 架构面板">F2</button>
+    </div>
+  </div>
+
+  <div id="radio-toast"></div>
+  <div id="welcome-ribbon" style="position:absolute;bottom:68px;left:50%;transform:translateX(-50%);z-index:15;display:flex;align-items:center;gap:6px;background:rgba(10,14,20,0.86);border:1px solid rgba(255,209,102,0.5);padding:4px 8px;clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px);font-size:11px;white-space:nowrap;">
+    <button class="btn primary" id="btn-quick-go" style="padding:3px 12px;font-size:11px;">▶ 开始推演</button>
+    <button class="btn" id="btn-open-loadout" style="padding:3px 9px;font-size:10.5px;">编队</button>
+  </div>
+  <div id="deploy-popover" class="hidden"></div>
+
+  <!-- Collapsible Technical Framework Inspector (Proves decoupled 4-layer architecture!) -->
+  <div id="tech-drawer" class="hidden">
+    <div class="td-sec">
+      <div class="td-h"><span>Layer 1 · DATA_SCHEMA (JSON/Zod 对标)</span><span class="td-ok" id="td-schema">校验通过</span></div>
+      <div class="td-kv"><span>阵地槽位 sectors</span><span id="td-sec-cnt">8</span></div>
+      <div class="td-kv"><span>兵种/战术定义</span><span>4+1 / 4</span></div>
+      <div class="td-kv"><span>层高 / 掩体</span><span>-1,0,+1 / 7</span></div>
+    </div>
+    <div class="td-sec">
+      <div class="td-h"><span>Layer 2 · SimCore (零DOM 20Hz 确定性核)</span><span id="td-hash" style="color:var(--gold)">#0000</span></div>
+      <div class="td-kv"><span>Seed (可复现)</span><span><input id="inp-seed" type="number" value="2035" style="width:62px;background:#0D1218;color:var(--text);border:1px solid var(--border);border-radius: 1px;font-size:10px;padding:1px 4px;"> <button class="btn" id="btn-reseed" style="padding:1px 5px;font-size:9.5px;">重跑</button></span></div>
+      <div class="td-kv"><span>Sim Tick / 时间</span><span id="td-tick">0 / 0.0s</span></div>
+      <div style="margin-top:5px;display:flex;gap:5px;">
+        <button class="btn" id="btn-headless" style="flex:1;color:var(--green);border-color:rgba(61,214,140,0.45);">⚡ 无头快进 60s 自检</button>
+      </div>
+      <div id="td-selftest" style="font-size:9.5px;color:var(--muted);margin-top:4px;line-height:1.35;">点击可脱离画面纯跑 1200 ticks，验证 TTK/NaN/哈希。</div>
+    </div>
+    <div class="td-sec">
+      <div class="td-h"><span>Layer 3 · Command & AI Reason Log</span><button class="btn" id="btn-dbg-lbl" style="padding:0 5px;font-size:9px;">画布标签</button></div>
+      <div class="td-log" id="td-cmdlog">等待沙盘指令...</div>
+    </div>
+    <div class="td-sec" style="border-bottom:none;margin-bottom:0;padding-bottom:0;">
+      <div class="td-h"><span>Layer 4 · View Adapter (可热替换)</span><span class="td-ok">灰盒沙盘模式</span></div>
+      <div style="font-size:9.5px;color:var(--muted);line-height:1.35;">渲染器只读快照、只发 Command；后续美术只需替换 Renderer，无需改动 SimCore 与数值表。</div>
+    </div>
+  </div>
+
+  <div id="hud-bottom">
+    <div id="squad-strip"></div>
+    <div id="support-strip">
+      <button class="sup-btn go" id="btn-gocmd">G 总攻<span>0/0 就绪</span></button>
+      <button class="sup-btn" id="btn-autogo">自动 A<span>关闭</span></button>
+      <button class="sup-btn" id="btn-smoke">Q 烟雾<span>就绪</span></button>
+      <button class="sup-btn" id="btn-missile">E 导弹<span>就绪</span></button>
+    </div>
+  </div>
+
+  <!-- Pre-battle Showcase Title Overlay (Scene-First Steam Next Fest Feel) -->
+  <div class="modal-bg hidden" id="modal-prep">
+    <div class="modal showcase-card" style="max-width:740px;">
+      <div class="eyebrow">PROJECT: DELTA COMMAND · 试玩版 DEMO</div>
+      <h1 style="font-size:26px;letter-spacing:1px;margin-bottom:4px;">断层指挥部</h1>
+      <p class="sub" style="margin-bottom:12px;">现代立体战场沙盘 · 在<strong>冻结的沙盘</strong>上排兵布阵、布置战术与朝向，一键推演见证小队协同。</p>
+      <div class="preset-row">
+        <span style="font-size:11px;color:var(--muted);font-weight:700;">推荐编成：</span>
+        <button class="btn" data-preset="balanced">均衡标准</button>
+        <button class="btn" data-preset="antitank">工程反甲流</button>
+        <button class="btn" data-preset="tunnel">地道奇袭流</button>
+      </div>
+      <div id="preset-desc" style="font-size:10.5px;color:#FFD166;margin:-4px 0 10px;">当前预设：均衡标准 — 各队兼顾突击/救援/工程/侦察，容错最高（推荐首局使用）。</div>
+      <div class="lo-grid" id="loadout-grid"></div>
+      <div class="modal-foot">
+        <span style="font-size:10.5px;color:var(--muted)">零战中单兵微操 · 长 TTK 反制窗口 · 按 <strong>F2</strong> 可随时打开开发者架构面板</span>
+        <button class="btn primary" id="btn-start" style="padding:10px 24px;font-size:14px;box-shadow:0 0 24px rgba(255,209,102,0.38);">▶ 进入战场沙盘</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Post-battle Recap -->
+  <div class="modal-bg hidden" id="modal-end">
+    <div class="modal">
+      <h1 id="end-title">推演结束</h1>
+      <p class="sub" id="end-sub">战报与复现信息</p>
+      <div class="recap-box" id="end-highlight"></div>
+      <div class="stat-grid" id="end-stats"></div>
+      <div class="modal-foot">
+        <span id="end-repro" style="font-size:10.5px;color:var(--cyan);font-family:monospace;"></span>
+        <button class="btn primary" id="btn-replay" style="padding:8px 16px;">返回编队再推演</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // LAYER 1: DATA_SCHEMA (JSON/Zod-ready single source of truth — NO DOM)
+  // =========================================================================
+  const DATA_SCHEMA = {
+    version: '11.0.0-dk2-bn-polish',
+    world: { width: 1200, height: 680, fixedDt: 0.05 },
+    classes: {
+      ASSAULT:  { label: '突击', short: '突', hp: 100, dps: 21, range: 175, vision: 230, speed: 68, color: '#2D8EFF' },
+      SUPPORT:  { label: '医生', short: '医', hp: 105, dps: 18, range: 165, vision: 215, speed: 60, color: '#3DD68C' },
+      ENGINEER: { label: '工程', short: '工', hp: 96,  dps: 18, range: 190, vision: 220, speed: 62, color: '#FFD166' },
+      RECON:    { label: '侦察', short: '侦', hp: 80,  dps: 18, range: 265, vision: 330, speed: 66, color: '#2EE6D6' },
+    },
+    tactics: {
+      ASSAULT: { label: '猛攻突击', speedMult: 1.08, dmgMult: 1.06, defMult: 1.0,  engageOnMove: true,  useTunnel: false, color: '#2D8EFF' },
+      HOLD:    { label: '依托稳守', speedMult: 0.85, dmgMult: 1.05, defMult: 0.78, engageOnMove: true,  useTunnel: false, color: '#2EE6D6' },
+      STEALTH: { label: '隐蔽渗透', speedMult: 0.94, dmgMult: 1.0,  defMult: 0.9,  engageOnMove: false, useTunnel: true,  color: '#C792EA' },
+      AMBUSH:  { label: '反甲伏击', speedMult: 0.88, dmgMult: 1.0,  defMult: 0.82, engageOnMove: true,  useTunnel: false, color: '#FFD166' },
+    },
+    presets: {
+      balanced: [
+        ['ASSAULT','ASSAULT','ASSAULT','ASSAULT'],
+        ['ENGINEER','ENGINEER','ASSAULT','SUPPORT'],
+        ['SUPPORT','SUPPORT','ASSAULT','ASSAULT'],
+        ['RECON','RECON','ASSAULT','SUPPORT'],
+      ],
+      antitank: [
+        ['ASSAULT','ASSAULT','SUPPORT','ASSAULT'],
+        ['ENGINEER','ENGINEER','ENGINEER','SUPPORT'],
+        ['ENGINEER','ENGINEER','SUPPORT','SUPPORT'],
+        ['RECON','ENGINEER','ASSAULT','SUPPORT'],
+      ],
+      tunnel: [
+        ['ASSAULT','ASSAULT','SUPPORT','ASSAULT'],
+        ['RECON','ASSAULT','ASSAULT','SUPPORT'],
+        ['SUPPORT','SUPPORT','SUPPORT','SUPPORT'],
+        ['RECON','RECON','ENGINEER','ENGINEER'],
+      ],
+    },
+    map: {
+      id: 'slice_01_fault_ridge',
+      name: '断层高地',
+      objective: { id: 'OBJ_A', label: 'B 主据点', x: 640, y: 340, r: 90 },
+      objectives: [
+        { id: 'CAP_A', key: 'A', label: 'A 高地', x: 575, y: 142, r: 96, layer: 1 },
+        { id: 'CAP_B', key: 'B', label: 'B 断层', x: 640, y: 340, r: 90, layer: 0 },
+        { id: 'CAP_C', key: 'C', label: 'C 管廊', x: 870, y: 515, r: 74, layer: 0 },
+      ],
+      highGround: { x: 430, y: 80, w: 360, h: 120, label: '北高地 (+1)' },
+      zipline: { a: { x: 380, y: 245, layer: 0 }, b: { x: 465, y: 155, layer: 1 } },
+      tunnel: {
+        entryW: { x: 260, y: 515, layer: 0 },
+        entryE: { x: 870, y: 515, layer: 0 },
+        path: [{ x: 260, y: 565 }, { x: 565, y: 605 }, { x: 870, y: 565 }],
+      },
+      walls: [
+        { x: 460, y: 270, w: 28, h: 90 },
+        { x: 460, y: 390, w: 28, h: 70 },
+        { x: 750, y: 255, w: 28, h: 95 },
+        { x: 750, y: 385, w: 28, h: 85 },
+        { x: 585, y: 295, w: 86, h: 20 },
+        { x: 585, y: 400, w: 86, h: 20 },
+        { x: 270, y: 295, w: 24, h: 95 },
+      ],
+      // Semantic Sandtable Deployment Sectors (阵地槽位契约)
+      sectors: [
+        { id: 'STAGE_W', label: '西侧集结', x: 205, y: 340, layer: 0, cap: 2, tag: '出发区', desc: '安全起手位，可挂载[A]等待同步总攻。', preferTactic: 'HOLD', preferRole: 'ASSAULT' },
+        { id: 'FRONT_W', label: '正面掩体', x: 405, y: 340, layer: 0, cap: 2, tag: '交火线', desc: '硬掩体正面牵制敌军，掩护侧翼与高地。', preferTactic: 'ASSAULT', preferRole: 'ASSAULT' },
+        { id: 'RIDGE_W', label: '高地西',   x: 525, y: 142, layer: 1, cap: 1, tag: '+1高地', desc: '经滑索登顶：射程+15%、视野+18%，稳守提供全队掩护增伤。', preferTactic: 'HOLD', preferRole: 'RECON' },
+        { id: 'RIDGE_E', label: '高地东',   x: 710, y: 140, layer: 1, cap: 1, tag: '+1高地', desc: '俯瞰 A 据点与东侧敌坦后路，克制地面无掩体目标。', preferTactic: 'HOLD', preferRole: 'ENGINEER' },
+        { id: 'OBJ_A',   label: 'A 据点',   x: 640, y: 340, layer: 0, cap: 2, tag: '核心点', desc: '控制此点持续削减敌方增援票，坦克权重×2。', preferTactic: 'HOLD', preferRole: 'SUPPORT' },
+        { id: 'TUN_W',   label: '地道西口', x: 260, y: 515, layer: 0, cap: 1, tag: '-1入口', desc: '选「隐蔽渗透」可从地下免疫导弹绕至东侧。', preferTactic: 'STEALTH', preferRole: 'RECON' },
+        { id: 'TUN_E',   label: '地道东口', x: 870, y: 515, layer: 0, cap: 1, tag: '奇袭口', desc: '敌坦侧后方盲区，侦察可安全插信标，工程可破防。', preferTactic: 'AMBUSH', preferRole: 'ENGINEER' },
+        { id: 'FLANK_E', label: '东侧包抄', x: 880, y: 330, layer: 0, cap: 1, tag: '反甲位', desc: '贴近敌方重坦侧/后甲，RPG 触发 1.55x~2.35x 爆发。', preferTactic: 'AMBUSH', preferRole: 'ENGINEER' },
+      ],
+    },
+    enemyBlueprint: [
+      { id: 100, callsign: 'OPF-A', type: 'INF', roles: ['ASSAULT','ASSAULT','SUPPORT','ENGINEER'], x: 645, y: 345, layer: 0 },
+      { id: 101, callsign: 'OPF-R', type: 'INF', roles: ['RECON','ASSAULT','SUPPORT','ASSAULT'], x: 585, y: 142, layer: 1 },
+      { id: 102, callsign: 'OPF-E', type: 'INF', roles: ['ASSAULT','SUPPORT','ENGINEER','RECON'], x: 870, y: 395, layer: 0 },
+      { id: 103, callsign: 'OPF-T', type: 'TANK', roles: ['TANK'], x: 965, y: 335, layer: 0 },
+    ],
+  };
+
+  const MAP_LIBRARY = {
+    slice_01_fault_ridge: { map: DATA_SCHEMA.map, enemyBlueprint: DATA_SCHEMA.enemyBlueprint },
+    slice_02_siege_alley: {
+      map: {
+        id: 'slice_02_siege_alley',
+        name: '围城巷战',
+        objective: { id: 'OBJ_A', label: 'B 主据点', x: 615, y: 340, r: 86 },
+        objectives: [
+          { id: 'CAP_A', key: 'A', label: 'A 天台', x: 670, y: 128, r: 74, layer: 1 },
+          { id: 'CAP_B', key: 'B', label: 'B 街心', x: 615, y: 340, r: 86, layer: 0 },
+          { id: 'CAP_C', key: 'C', label: 'C 南口', x: 915, y: 545, r: 74, layer: 0 },
+        ],
+        highGround: { x: 520, y: 78, w: 300, h: 98, label: '北侧天台 (+1)' },
+        zipline: { a: { x: 445, y: 210, layer: 0 }, b: { x: 545, y: 128, layer: 1 } },
+        tunnel: {
+          entryW: { x: 245, y: 545, layer: 0 },
+          entryE: { x: 915, y: 545, layer: 0 },
+          path: [{ x: 245, y: 588 }, { x: 410, y: 620 }, { x: 750, y: 620 }, { x: 915, y: 588 }],
+        },
+        walls: [
+          { x: 310, y: 242, w: 24, h: 68 }, { x: 310, y: 374, w: 24, h: 72 },
+          { x: 430, y: 252, w: 110, h: 22 }, { x: 430, y: 406, w: 110, h: 22 },
+          { x: 685, y: 252, w: 105, h: 22 }, { x: 685, y: 406, w: 105, h: 22 },
+          { x: 565, y: 296, w: 24, h: 42 }, { x: 642, y: 344, w: 24, h: 42 },
+          { x: 850, y: 226, w: 24, h: 64 }, { x: 850, y: 392, w: 24, h: 68 },
+          { x: 605, y: 484, w: 92, h: 18 },
+        ],
+        sectors: [
+          { id: 'STAGE_W',  label: '西街集结', x: 195, y: 340, layer: 0, cap: 2, tag: '出发区', desc: '西侧街口安全起手位，避开中央主干道重坦直视炮线。', preferTactic: 'HOLD',    preferRole: 'ASSAULT' },
+          { id: 'ALLEY_NW', label: '北巷转角', x: 395, y: 212, layer: 0, cap: 1, tag: '滑索口', desc: '紧邻天台滑索，适合突击或侦察卡角牵制并伺机登顶。', preferTactic: 'ASSAULT', preferRole: 'RECON' },
+          { id: 'ROOF_N',   label: '天台狙位', x: 670, y: 128, layer: 1, cap: 1, tag: '+1高地', desc: '经双向滑索登顶：射程+15%、视野+18%，无视街墙俯瞰主干道。', preferTactic: 'HOLD',    preferRole: 'RECON' },
+          { id: 'FRONT_W',  label: '中街掩体', x: 455, y: 340, layer: 0, cap: 2, tag: '交火线', desc: '正面狭窄主干道咽喉，重坦火力压迫极强，宜烟雾掩护推进。', preferTactic: 'HOLD',    preferRole: 'SUPPORT' },
+          { id: 'OBJ_A',    label: 'A 据点',   x: 615, y: 340, layer: 0, cap: 2, tag: '核心点', desc: '十字街心交错掩体区，控制此点持续削减敌方票数，坦克权重×2。', preferTactic: 'HOLD',    preferRole: 'ASSAULT' },
+          { id: 'TUN_W',    label: '管廊西口', x: 245, y: 545, layer: 0, cap: 1, tag: '-1入口', desc: '选「隐蔽渗透」进入双向地下管廊，全程免疫导弹直击。', preferTactic: 'STEALTH', preferRole: 'RECON' },
+          { id: 'TUN_E',    label: '管廊东口', x: 915, y: 545, layer: 0, cap: 1, tag: '奇袭口', desc: '直出敌方重坦南侧后方街口，工程绕后破甲与插信标核心点。', preferTactic: 'AMBUSH',  preferRole: 'ENGINEER' },
+          { id: 'FLANK_NE', label: '东北巷口', x: 822, y: 228, layer: 0, cap: 1, tag: '反甲位', desc: '卡住敌坦北侧退路，配合南口管廊形成双向夹击。', preferTactic: 'AMBUSH',  preferRole: 'ENGINEER' },
+        ],
+      },
+      enemyBlueprint: [
+        { id: 100, callsign: 'OPF-A', type: 'INF',  roles: ['ASSAULT', 'ASSAULT', 'SUPPORT', 'ENGINEER'], x: 620, y: 340, layer: 0 },
+        { id: 101, callsign: 'OPF-R', type: 'INF',  roles: ['RECON', 'ASSAULT', 'SUPPORT', 'ASSAULT'],    x: 745, y: 128, layer: 1 },
+        { id: 102, callsign: 'OPF-E', type: 'INF',  roles: ['ASSAULT', 'SUPPORT', 'ENGINEER', 'RECON'],   x: 875, y: 340, layer: 0 },
+        { id: 103, callsign: 'OPF-T', type: 'TANK', roles: ['TANK'],                                      x: 812, y: 340, layer: 0 },
+      ],
+    },
+  };
+  let currentMapId = 'slice_01_fault_ridge';
+
+  function validateSchema(schema) {
+    const errs = [];
+    if (!schema.world || schema.world.fixedDt <= 0) errs.push('fixedDt 非法');
+    if (!Array.isArray(schema.map.sectors) || schema.map.sectors.length < 4) errs.push('sectors 不足');
+    const ids = new Set();
+    for (const sec of schema.map.sectors) {
+      if (ids.has(sec.id)) errs.push(`重复 sector id: ${sec.id}`);
+      ids.add(sec.id);
+      if (sec.x < 0 || sec.x > schema.world.width || sec.y < 0 || sec.y > schema.world.height) errs.push(`越界 sector: ${sec.id}`);
+    }
+    return { ok: errs.length === 0, errors: errs };
+  }
+
+  // =========================================================================
+  // LAYER 2: SimCore (Pure deterministic 20Hz simulation — ZERO DOM/Canvas!)
+  // =========================================================================
+  const CLASS_KEYS = Object.keys(DATA_SCHEMA.classes);
+  const W = DATA_SCHEMA.world.width;
+  const H = DATA_SCHEMA.world.height;
+  const FIXED_DT = DATA_SCHEMA.world.fixedDt;
+
+  function dist(ax, ay, bx, by) { return Math.hypot(bx - ax, by - ay); }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  function inHighGround(x, y) {
+    const h = DATA_SCHEMA.map.highGround;
+    return x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h;
+  }
+  function segHitsRect(x1, y1, x2, y2, r) {
+    let t0 = 0, t1 = 1;
+    const dx = x2 - x1, dy = y2 - y1;
+    const p = [-dx, dx, -dy, dy];
+    const q = [x1 - r.x, r.x + r.w - x1, y1 - r.y, r.y + r.h - y1];
+    for (let i = 0; i < 4; i++) {
+      if (p[i] === 0) { if (q[i] < 0) return false; }
+      else {
+        const t = q[i] / p[i];
+        if (p[i] < 0) { if (t > t1) return false; if (t > t0) t0 = t; }
+        else { if (t < t0) return false; if (t < t1) t1 = t; }
+      }
+    }
+    return t0 <= t1;
+  }
+  function segHitsCircle(x1, y1, x2, y2, cx, cy, cr) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-4) return dist(x1, y1, cx, cy) <= cr;
+    const t = clamp(((cx - x1) * dx + (cy - y1) * dy) / lenSq, 0, 1);
+    return dist(x1 + dx * t, y1 + dy * t, cx, cy) <= cr;
+  }
+
+  function makeUnit(squadId, team, role, x, y, idx, isTank = false) {
+    const m = isTank ? { hp: 520, dps: 34, range: 265, vision: 270, speed: 46 } : DATA_SCHEMA.classes[role];
+    return {
+      id: `${team}_${squadId}_${idx}`,
+      squadId, team, role, isTank,
+      x, y, layer: 0,
+      angle: team === 'BLUE' ? 0 : Math.PI,
+      turretAngle: team === 'BLUE' ? 0 : Math.PI,
+      hp: m.hp, maxHp: m.hp,
+      status: 'ALIVE', downCount: 0, bleedTimer: 0, reviveProgress: 0, respawnTimer: 0,
+      fireCd: 0, rpgCd: 0, smokeCd: 2, beaconCd: 10,
+      bubble: '', bubbleTimer: 0, reason: 'READY_AT_BASE',
+      transit: null, suppressed: 0, coverBuff: 0, disabledTimer: 0,
+      lastSeenX: x, lastSeenY: y, lastSeenT: 0,
+    };
+  }
+
+  function createSimState(seed, squadTemplates, initialPlan) {
+    const rng = mulberry32(seed);
+    const squads = squadTemplates.map((ps, i) => {
+      const sy = 155 + i * 95;
+      const sx = ps.type === 'TANK' ? 150 : 112;
+      const plan = initialPlan[i] || { sectorId: 'STAGE_W', tactic: 'HOLD', facing: 0, goCode: false };
+      const sec = DATA_SCHEMA.map.sectors.find((s) => s.id === plan.sectorId) || DATA_SCHEMA.map.sectors[0];
+      const tgtLayer = ps.type === 'TANK' ? 0 : sec.layer;
+      const sq = {
+        id: ps.id, callsign: ps.callsign, team: 'BLUE', type: ps.type,
+        tactic: plan.tactic,
+        goCode: !!plan.goCode, waitingGo: false,
+        order: { sectorId: sec.id, x: sec.x + (ps.type === 'TANK' ? -24 : 0), y: sec.y + (ps.type === 'TANK' ? 24 : 0), layer: tgtLayer, label: sec.label, facing: plan.facing ?? 0 },
+        units: [], smokeCharges: 3, revives: 0, kills: 0, tankHits: 0,
+      };
+      if (ps.type === 'TANK') {
+        sq.units.push(makeUnit(ps.id, 'BLUE', 'TANK', sx, 345, 0, true));
+      } else {
+        ps.roles.forEach((r, idx) => {
+          sq.units.push(makeUnit(ps.id, 'BLUE', r, sx + (idx % 2) * 22 - 11, sy + Math.floor(idx / 2) * 22 - 11, idx, false));
+        });
+      }
+      return sq;
+    });
+
+    DATA_SCHEMA.enemyBlueprint.forEach((es) => {
+      const sq = {
+        id: es.id, callsign: es.callsign, team: 'RED', type: es.type,
+        tactic: 'HOLD', goCode: false, waitingGo: false,
+        order: { sectorId: null, x: es.x, y: es.y, layer: es.layer, label: '敌防线', facing: Math.PI },
+        units: [], smokeCharges: 2, revives: 0, kills: 0, tankHits: 0,
+      };
+      if (es.type === 'TANK') sq.units.push(makeUnit(es.id, 'RED', 'TANK', es.x, es.y, 0, true));
+      else es.roles.forEach((r, idx) => {
+        const u = makeUnit(es.id, 'RED', r, es.x + (idx % 2) * 22 - 11, es.y + Math.floor(idx / 2) * 22 - 11, idx, false);
+        u.layer = es.layer; sq.units.push(u);
+      });
+      squads.push(sq);
+    });
+
+    return {
+      seed, rng, tick: 0, time: 0, paused: true, phase: 'PLAN', // PLAN | PLAY | END
+      speed: 1, autoGo: true,
+      blueTickets: 100, redTickets: 100,
+      objProgress: -55, objOwner: 'RED', posture: 'ATTACK', redStrategy: 'DEFEND',
+      objStates: (DATA_SCHEMA.map.objectives || [DATA_SCHEMA.map.objective]).map((o) => ({
+        id: o.id, key: o.key || 'A', progress: o.key === 'B' ? -55 : (o.key === 'A' ? -25 : -15), owner: 'RED',
+      })),
+      squads, smokes: [], tracers: [], explosions: [], craters: [], tracks: [], beacons: [], missiles: [], popups: [], flashes: [],
+      smokeCd: 0, missileCd: 0, lastGoTime: -99, goKills: 0, hitstop: 0, rushTimer: 0, counterTriggered: false, goFlash: 0, crippleAlertCd: 0, enemyMissileCd: 28, autoGoWait: 0,
+      stats: { totalKills: 0, totalRevives: 0, tankSideHits: 0, beaconsLost: 0, goCount: 0 },
+      events: [], timeline: [], cmdLog: [], winner: null,
+    };
+  }
+
+  function hasLOS(st, a, b) {
+    if (a.layer === -1 || b.layer === -1) return a.layer === b.layer && dist(a.x, a.y, b.x, b.y) < 120;
+    for (const sm of st.smokes) {
+      if (segHitsCircle(a.x, a.y, b.x, b.y, sm.x, sm.y, sm.r)) return false;
+    }
+    const highOverLow = (a.layer === 1 && b.layer === 0) || (b.layer === 1 && a.layer === 0);
+    if (!highOverLow) {
+      for (const w of DATA_SCHEMA.map.walls) {
+        if (segHitsRect(a.x, a.y, b.x, b.y, w)) return false;
+      }
+    }
+    return true;
+  }
+  function visionRange(u) {
+    const base = u.isTank ? 270 : DATA_SCHEMA.classes[u.role].vision;
+    return u.layer === 1 ? base * 1.18 : (u.layer === -1 ? 115 : base);
+  }
+  function weaponRange(u) {
+    const base = u.isTank ? 265 : DATA_SCHEMA.classes[u.role].range;
+    return u.layer === 1 ? base * 1.15 : base;
+  }
+  function isVisibleToTeam(st, target, team) {
+    if (target.status === 'DEAD') return false;
+    if (target.team === team) return true;
+    for (const sq of st.squads) {
+      if (sq.team !== team) continue;
+      for (const u of sq.units) {
+        if (u.status !== 'ALIVE') continue;
+        if (dist(u.x, u.y, target.x, target.y) <= visionRange(u) && hasLOS(st, u, target)) return true;
+      }
+    }
+    return false;
+  }
+  function isUnderCover(u) {
+    for (const w of DATA_SCHEMA.map.walls) {
+      const cx = clamp(u.x, w.x, w.x + w.w), cy = clamp(u.y, w.y, w.y + w.h);
+      if (dist(u.x, u.y, cx, cy) < 20) return true;
+    }
+    return false;
+  }
+  function insideAnySmoke(st, x, y) {
+    return st.smokes.some((s) => dist(x, y, s.x, s.y) <= s.r);
+  }
+  function setBubble(u, text, dur = 1.4) { u.bubble = text; u.bubbleTimer = dur; }
+  function emitEvent(st, type, text, urgent = false) {
+    st.events.push({ type, text, urgent, t: st.time });
+    if (type === 'ALERT' && st.timeline && st.timeline.length < 24) {
+      st.timeline.push({ t: st.time, text: text.replace(/[✓⚠🚨]/g, '').trim(), bt: Math.ceil(st.blueTickets), rt: Math.ceil(st.redTickets) });
+    }
+  }
+  function snapSector(x, y) {
+    let best = null, bestD = 56;
+    for (const sec of DATA_SCHEMA.map.sectors) {
+      const d = dist(x, y, sec.x, sec.y);
+      if (d < bestD) { bestD = d; best = sec; }
+    }
+    if (best) return { sectorId: best.id, label: best.label, x: best.x, y: best.y, layer: best.layer, tag: best.tag, desc: best.desc };
+    return {
+      sectorId: null,
+      label: inHighGround(x, y) ? '北高地临时位' : '临时阵地',
+      x: clamp(x, 42, W - 42), y: clamp(y, 42, H - 42),
+      layer: inHighGround(x, y) ? 1 : 0, tag: '自定义', desc: '自由指定的沙盘临时集结点。',
+    };
+  }
+
+  // Pure Command Processor (Command Pattern: View only sends commands!)
+  function applyCommand(st, cmd) {
+    if (!st) return;
+    st.cmdLog.unshift(`[t${st.tick}] ${cmd.type}${cmd.sqId !== undefined ? ' #'+cmd.sqId : ''}`);
+    if (st.cmdLog.length > 24) st.cmdLog.pop();
+
+    const sq = cmd.sqId !== undefined ? st.squads.find((s) => s.id === cmd.sqId) : null;
+    if (cmd.type === 'ASSIGN_SECTOR' && sq) {
+      const ord = snapSector(cmd.x, cmd.y);
+      if (sq.type === 'TANK' && ord.layer !== 0) {
+        ord.layer = 0; ord.y = Math.max(ord.y, 225); ord.label = '地面阵地'; ord.sectorId = null;
+      }
+      // Enforce DATA_SCHEMA sector capacity (cap)
+      if (ord.sectorId) {
+        const secDef = DATA_SCHEMA.map.sectors.find((x) => x.id === ord.sectorId);
+        const others = st.squads.filter((o) => o.team === 'BLUE' && o.id !== sq.id && o.order.sectorId === ord.sectorId);
+        if (secDef && others.length >= secDef.cap) {
+          emitEvent(st, 'ALERT', `${secDef.label} 已满员（${others.length}/${secDef.cap}），请先调离其他小队`, true);
+          emitEvent(st, 'SFX', 'beep');
+          return;
+        }
+      }
+      sq.order = { sectorId: ord.sectorId, x: ord.x, y: ord.y, layer: ord.layer, label: ord.label, facing: cmd.facing ?? sq.order.facing ?? 0 };
+      sq.waitingGo = false;
+      for (const u of sq.units) {
+        if (u.transit) { u.x = u.transit.safeFallback.x; u.y = u.transit.safeFallback.y; u.layer = u.transit.safeFallback.layer; u.transit = null; }
+      }
+      if (sq.units[0]) setBubble(sq.units[0], sq.goCode ? '布防[A]' : '前往阵地', 1.2);
+      emitEvent(st, 'SFX', 'hit');
+    } else if (cmd.type === 'SET_TACTIC' && sq) {
+      sq.tactic = cmd.tactic;
+      if (sq.units[0]) setBubble(sq.units[0], DATA_SCHEMA.tactics[cmd.tactic].label.slice(0, 2), 1.1);
+      emitEvent(st, 'SFX', 'hit');
+    } else if (cmd.type === 'SET_FACING' && sq) {
+      sq.order.facing = cmd.facing;
+      emitEvent(st, 'SFX', 'hit');
+    } else if (cmd.type === 'TOGGLE_GO' && sq) {
+      sq.goCode = !sq.goCode;
+      if (!sq.goCode) sq.waitingGo = false;
+      emitEvent(st, 'SFX', 'hit');
+    } else if (cmd.type === 'CLEAR_SECTOR' && sq) {
+      const alive = sq.units.filter((u) => u.status === 'ALIVE');
+      if (alive.length > 0) {
+        const cx = alive.reduce((s, u) => s + u.x, 0) / alive.length;
+        const cy = alive.reduce((s, u) => s + u.y, 0) / alive.length;
+        sq.order = { sectorId: null, x: cx, y: cy, layer: alive[0].layer, label: '原地待命', facing: sq.order.facing ?? 0 };
+      }
+      sq.waitingGo = false;
+    } else if (cmd.type === 'TRIGGER_GO') {
+      let launched = 0;
+      const objSec = DATA_SCHEMA.map.sectors.find((x) => x.id === 'OBJ_A');
+      const frontSec = DATA_SCHEMA.map.sectors.find((x) => x.id === 'FRONT_W');
+      for (const s of st.squads) {
+        if (s.team === 'BLUE' && s.goCode) {
+          s.goCode = false; s.waitingGo = false; launched++;
+          // Advance waiting squads from staging/flank positions to the synchronized assault target!
+          if (s.order.sectorId === 'STAGE_W' && frontSec) {
+            s.order = { sectorId: 'OBJ_A', x: objSec.x + (s.type === 'TANK' ? -30 : 0), y: objSec.y + (s.type === 'TANK' ? 18 : 0), layer: 0, label: '总攻A点', facing: 0 };
+            s.tactic = 'ASSAULT';
+          } else if (s.order.sectorId && (s.order.sectorId.startsWith('FLANK_') || s.order.sectorId === 'TUN_E')) {
+            const rTank = st.squads.find((rs) => rs.team === 'RED' && rs.type === 'TANK');
+            const hasT = rTank && rTank.units[0] && rTank.units[0].status === 'ALIVE';
+            const sideDir = s.order.y < (hasT ? rTank.units[0].y : 340) ? -1 : 1;
+            let tx = hasT ? Math.min(W - 55, rTank.units[0].x + 18) : Math.min(W - 55, (objSec ? objSec.x + 220 : 880));
+            let ty = hasT ? clamp(rTank.units[0].y + sideDir * 56, 80, H - 80) : (objSec ? objSec.y + sideDir * 48 : 335);
+            const fw = collidesWall(tx, ty, 0, 16);
+            if (fw) { ty = sideDir < 0 ? Math.max(80, fw.y - 20) : Math.min(H - 80, fw.y + fw.h + 20); }
+            s.order.x = tx; s.order.y = ty; s.order.facing = 0; s.order.label = '破甲强袭';
+          } else if (s.order.sectorId === 'TUN_W') {
+            const te = DATA_SCHEMA.map.sectors.find((x) => x.id === 'TUN_E');
+            if (te) { s.order = { sectorId: te.id, x: te.x, y: te.y, layer: 0, label: te.label, facing: 0 }; }
+          }
+          if (s.units[0]) setBubble(s.units[0], '总攻!', 1.8);
+        }
+      }
+      if (launched > 0) {
+        st.lastGoTime = st.time; st.stats.goCount++; st.rushTimer = 6.0; st.goFlash = 0.65;
+        // Cinematic breach smoke veil in front of Objective A!
+        const _obj = DATA_SCHEMA.map.objective;
+        const _smx = clamp(_obj.x - 115, 80, W - 80);
+        st.smokes.push({ x: _smx, y: _obj.y - 25, r: 48, ttl: 6.5 });
+        st.smokes.push({ x: _smx, y: _obj.y + 30, r: 48, ttl: 6.5 });
+        emitEvent(st, 'SHAKE', 6);
+        emitEvent(st, 'ALERT', `⚡ 行动 A 同步总攻！烟雾铺开，${launched} 支小队全线突击！`, false);
+        emitEvent(st, 'SFX', 'go');
+      }
+    } else if (cmd.type === 'CALL_SMOKE' && st.smokeCd <= 0) {
+      st.smokeCd = 10;
+      for (let i = -1; i <= 1; i++) st.smokes.push({ x: cmd.x + i * 34, y: cmd.y + (i === 0 ? -5 : 5), r: 54, ttl: 11.2 });
+      emitEvent(st, 'SFX', 'smoke');
+      emitEvent(st, 'ALERT', '烟雾幕墙已部署 — 阻断敌我视线', false);
+    } else if (cmd.type === 'CALL_MISSILE' && st.missileCd <= 0) {
+      st.missileCd = 14;
+      st.missiles.push({ x: cmd.x, y: cmd.y, r: 95, ttl: 2.2, maxTtl: 2.2, beepT: 0 });
+      emitEvent(st, 'SFX', 'beep');
+      emitEvent(st, 'ALERT', '制导打击锁定 — 敌方正在规避', true);
+    } else if (cmd.type === 'TOGGLE_PAUSE') {
+      st.paused = !st.paused;
+      if (!st.paused && st.phase === 'PLAN') st.phase = 'PLAY';
+    } else if (cmd.type === 'SET_SPEED') {
+      st.speed = cmd.speed;
+    } else if (cmd.type === 'TOGGLE_AUTOGO') {
+      st.autoGo = !st.autoGo;
+    }
+  }
+
+  // Deterministic state hash (proves same Seed + same Plan = identical battle!)
+  function computeStateHash(st) {
+    let h = 2166136261 >>> 0;
+    const mix = (n) => { h ^= (Math.round(n * 10) & 0xffffffff); h = Math.imul(h, 16777619) >>> 0; };
+    mix(st.tick); mix(st.blueTickets); mix(st.redTickets); mix(st.objProgress);
+    for (const sq of st.squads) {
+      for (const u of sq.units) { mix(u.x); mix(u.y); mix(u.hp); }
+    }
+    return '#' + (h >>> 0).toString(16).slice(-4).toUpperCase().padStart(4, '0');
+  }
+
+  // =========================================================================
+  // LAYER 3: AI & Combat Kernel (3 Anti-Rage-Quit Redlines + Reason Enum)
+  // =========================================================================
+  function collidesWall(x, y, layer, pad = 9) {
+    if (layer !== 0) return null;
+    for (const w of DATA_SCHEMA.map.walls) {
+      if (x > w.x - pad && x < w.x + w.w + pad && y > w.y - pad && y < w.y + w.h + pad) return w;
+    }
+    return null;
+  }
+
+  function moveToward(st, u, tx, ty, dt, mult = 1) {
+    const d = dist(u.x, u.y, tx, ty);
+    if (d < 2) return;
+    const spd = (u.isTank ? 46 : DATA_SCHEMA.classes[u.role].speed) * mult * (1 - u.suppressed * 0.25);
+    const step = Math.min(d, spd * dt);
+    const nx = clamp(u.x + ((tx - u.x) / d) * step, 24, W - 24);
+    const ny = clamp(u.y + ((ty - u.y) / d) * step, 24, H - 24);
+    const hitWall = collidesWall(nx, ny, u.layer);
+    if (!hitWall) {
+      u.x = nx; u.y = ny;
+      if (u.layer === 0 && !u.isTank) u.angle = Math.atan2(ty - u.y, tx - u.x);
+      return;
+    }
+    // Axis-aware detour with hysteresis (commits past wall corners instead of oscillating)
+    const isHoriz = hitWall.w >= hitWall.h;
+    const wallKey = `${hitWall.x},${hitWall.y}`;
+    if (!u._detour || u._detour.wall !== wallKey || u._detour.t <= 0) {
+      if (isHoriz) {
+        const leftEnd = hitWall.x - 16, rightEnd = hitWall.x + hitWall.w + 16;
+        const dir = (Math.abs(u.x - rightEnd) + Math.abs(tx - rightEnd) * 0.35 <= Math.abs(u.x - leftEnd) + Math.abs(tx - leftEnd) * 0.35) ? 1 : -1;
+        u._detour = { wall: wallKey, axis: 'x', dir, t: 0.75 };
+      } else {
+        const topEnd = hitWall.y - 16, botEnd = hitWall.y + hitWall.h + 16;
+        const dir = (Math.abs(u.y - botEnd) + Math.abs(ty - botEnd) * 0.35 <= Math.abs(u.y - topEnd) + Math.abs(ty - topEnd) * 0.35) ? 1 : -1;
+        u._detour = { wall: wallKey, axis: 'y', dir, t: 0.75 };
+      }
+    } else {
+      u._detour.t -= dt;
+    }
+    let cx = u.x, cy = u.y;
+    if (u._detour.axis === 'x') {
+      cx = clamp(u.x + u._detour.dir * step * 1.0, 24, W - 24);
+      if (u.y > hitWall.y - 12 && u.y < hitWall.y + hitWall.h + 12) {
+        const pushY = (u.y - (hitWall.y - 12)) <= ((hitWall.y + hitWall.h + 12) - u.y) ? -1 : 1;
+        cy = clamp(u.y + pushY * step * 0.45, 24, H - 24);
+      }
+      if (u.layer === 0 && !u.isTank) u.angle = Math.atan2(0, u._detour.dir);
+    } else {
+      cy = clamp(u.y + u._detour.dir * step * 1.0, 24, H - 24);
+      if (u.x > hitWall.x - 12 && u.x < hitWall.x + hitWall.w + 12) {
+        const pushX = (u.x - (hitWall.x - 12)) <= ((hitWall.x + hitWall.w + 12) - u.x) ? -1 : 1;
+        cx = clamp(u.x + pushX * step * 0.45, 24, W - 24);
+      }
+      if (u.layer === 0 && !u.isTank) u.angle = Math.atan2(u._detour.dir, 0);
+    }
+    if (!collidesWall(cx, cy, u.layer)) { u.x = cx; u.y = cy; }
+    else if (!collidesWall(cx, u.y, u.layer)) { u.x = cx; }
+    else if (!collidesWall(u.x, cy, u.layer)) { u.y = cy; }
+    else { u._detour.dir = -u._detour.dir; u._detour.t = 0.5; }
+  }
+
+  function applyDamage(st, tgt, dmg, atkSq, armorCrit) {
+    tgt.hp -= dmg;
+    tgt.suppressed = Math.min(1, tgt.suppressed + 0.14);
+    if (tgt.hp <= 0) {
+      tgt.hp = 0;
+      if (tgt.isTank) {
+        tgt.status = 'DEAD'; tgt.respawnTimer = tgt.team === 'RED' ? 11 : 18;
+        st.explosions.push({ x: tgt.x, y: tgt.y, r: 58, ttl: 0.55, maxTtl: 0.55 });
+        st.craters.push({ x: tgt.x, y: tgt.y, r: 28 });
+        emitEvent(st, 'SHAKE', 10); emitEvent(st, 'SFX', 'boom');
+        if (tgt.team === 'BLUE') {
+          st.blueTickets = Math.max(0, st.blueTickets - 12);
+          emitEvent(st, 'ALERT', 'IRON-5 主战坦克被击毁！等待整备返场', true);
+        } else {
+          st.redTickets = Math.max(0, st.redTickets - 12);
+          emitEvent(st, 'ALERT', '敌方重坦已被击毁！', false);
+        }
+      } else {
+        tgt.status = 'DOWNED'; tgt.downCount++;
+        tgt.bleedTimer = Math.max(3.5, 11 - (tgt.downCount - 1) * 2.5);
+        tgt.reviveProgress = 0;
+        if (atkSq) {
+          atkSq.kills++; st.stats.totalKills++;
+          if (st.time - st.lastGoTime < 14 && atkSq.team === 'BLUE') st.goKills++;
+        }
+      }
+    } else if (armorCrit) {
+      emitEvent(st, 'SHAKE', 5);
+    }
+  }
+
+  function detonate(st, x, y, r, baseDmg, team, immuneUnderground) {
+    st.explosions.push({ x, y, r, ttl: 0.65, maxTtl: 0.65 });
+    st.craters.push({ x, y, r: r * 0.42 });
+    emitEvent(st, 'SHAKE', 12); emitEvent(st, 'SFX', 'boom');
+    for (const sq of st.squads) {
+      if (sq.team === team) continue;
+      for (const u of sq.units) {
+        if (u.status !== 'ALIVE') continue;
+        if (immuneUnderground && u.layer === -1) continue;
+        const d = dist(x, y, u.x, u.y);
+        if (d <= r) applyDamage(st, u, baseDmg * (1 - (d / r) * 0.45), null, false);
+      }
+    }
+  }
+
+  function stepSim(st, dt) {
+    if (st.phase === 'END' || st.paused) return;
+    if (st.hitstop > 0) { st.hitstop = Math.max(0, st.hitstop - dt); return; }
+    if (st.rushTimer > 0) st.rushTimer = Math.max(0, st.rushTimer - dt);
+    if (st.goFlash > 0) st.goFlash = Math.max(0, st.goFlash - dt);
+    if (st.crippleAlertCd > 0) st.crippleAlertCd = Math.max(0, st.crippleAlertCd - dt);
+    st.tick++; st.time += dt;
+    if (st.smokeCd > 0) st.smokeCd = Math.max(0, st.smokeCd - dt);
+    if (st.missileCd > 0) st.missileCd = Math.max(0, st.missileCd - dt);
+
+    for (let i = st.smokes.length - 1; i >= 0; i--) { st.smokes[i].ttl -= dt; if (st.smokes[i].ttl <= 0) st.smokes.splice(i, 1); }
+    for (let i = st.tracers.length - 1; i >= 0; i--) { st.tracers[i].ttl -= dt; if (st.tracers[i].ttl <= 0) st.tracers.splice(i, 1); }
+    for (let i = st.explosions.length - 1; i >= 0; i--) { st.explosions[i].ttl -= dt; if (st.explosions[i].ttl <= 0) st.explosions.splice(i, 1); }
+    for (let i = st.popups.length - 1; i >= 0; i--) { st.popups[i].ttl -= dt; st.popups[i].y -= dt * 18; if (st.popups[i].ttl <= 0) st.popups.splice(i, 1); }
+    for (let i = st.flashes.length - 1; i >= 0; i--) { st.flashes[i].ttl -= dt; if (st.flashes[i].ttl <= 0) st.flashes.splice(i, 1); }
+    for (let i = st.missiles.length - 1; i >= 0; i--) {
+      const m = st.missiles[i]; m.ttl -= dt; m.beepT -= dt;
+      if (m.beepT <= 0 && m.ttl > 0) { emitEvent(st, 'SFX', 'beep'); m.beepT = Math.max(0.14, m.ttl * 0.25); }
+      if (m.ttl <= 0) { const mdmg = (m.team === 'RED') ? 92 : 118; detonate(st, m.x, m.y, m.r, mdmg, m.team || 'BLUE', true); st.missiles.splice(i, 1); }
+    }
+
+    const blueCovering = st.squads.some((sq) => sq.team === 'BLUE' && sq.tactic === 'HOLD' && sq.units.some((u) => u.status === 'ALIVE' && u.layer === 1));
+    const allUnits = st.squads.flatMap((s) => s.units);
+
+    for (const sq of st.squads) {
+      const tac = DATA_SCHEMA.tactics[sq.tactic] || DATA_SCHEMA.tactics.HOLD;
+      for (const u of sq.units) {
+        if (u.bubbleTimer > 0) u.bubbleTimer -= dt;
+        if (u.revBlockedCd > 0) u.revBlockedCd -= dt;
+        if (u.fireCd > 0) u.fireCd -= dt;
+        if (u.rpgCd > 0) u.rpgCd -= dt;
+        if (u.smokeCd > 0) u.smokeCd -= dt;
+        if (u.beaconCd > 0) u.beaconCd -= dt;
+        u.suppressed = Math.max(0, u.suppressed - dt * 0.35);
+        u.coverBuff = (sq.team === 'BLUE' && blueCovering && sq.tactic === 'ASSAULT') ? 1 : 0;
+
+        const opp = sq.team === 'BLUE' ? 'RED' : 'BLUE';
+        if (isVisibleToTeam(st, u, opp)) { u.lastSeenX = u.x; u.lastSeenY = u.y; u.lastSeenT = st.time; }
+
+        if (u.status === 'DEAD') {
+          u.reason = 'DEAD';
+          u.respawnTimer -= dt;
+          if (u.respawnTimer <= 0) {
+            const bcn = st.beacons.find((b) => b.team === sq.team && b.hp > 0);
+            if (bcn && !u.isTank) { u.x = bcn.x + (st.rng() * 20 - 10); u.y = bcn.y + (st.rng() * 20 - 10); u.layer = bcn.layer; setBubble(u, '信标返场', 1.4); }
+            else { u.x = sq.team === 'BLUE' ? 110 : 1090; u.y = 260 + st.rng() * 180; u.layer = 0; }
+            u.hp = u.maxHp; u.status = 'ALIVE'; u.downCount = 0; u.transit = null;
+          }
+          continue;
+        }
+        if (u.status === 'DOWNED') {
+          u.reason = 'DOWNED';
+          u.bleedTimer -= dt;
+          if (u.bleedTimer <= 0) {
+            u.status = 'DEAD'; u.respawnTimer = u.isTank ? 18 : 10;
+            if (sq.team === 'BLUE') st.blueTickets = Math.max(0, st.blueTickets - 3);
+            else st.redTickets = Math.max(0, st.redTickets - 3);
+          }
+          continue;
+        }
+        if (u.transit) {
+          u.transit.t += dt / u.transit.dur;
+          const k = clamp(u.transit.t, 0, 1);
+          u.x = u.transit.from.x + (u.transit.to.x - u.transit.from.x) * k;
+          u.y = u.transit.from.y + (u.transit.to.y - u.transit.from.y) * k;
+          if (u.transit.t >= 1) { u.layer = u.transit.endLayer; u.transit = null; }
+          u.reason = 'FLANK_TUNNEL';
+          continue;
+        }
+
+        // AI Redline #1: Abort Revive under heavy fire without smoke
+        if (!u.isTank) {
+          const downed = sq.units.find((m) => m.status === 'DOWNED' && m.id !== u.id);
+          if (downed && (u.role === 'SUPPORT' || sq.tactic !== 'ASSAULT')) {
+            const exposed = allUnits.some((e) => e.team !== sq.team && e.status === 'ALIVE' && (e.isTank || e.suppressed < 0.2) && dist(e.x, e.y, downed.x, downed.y) < weaponRange(e) && hasLOS(st, e, downed));
+            if (exposed && !insideAnySmoke(st, downed.x, downed.y)) {
+              if (u.role === 'SUPPORT' && u.smokeCd <= 0 && sq.smokeCharges > 0) {
+                sq.smokeCharges--; u.smokeCd = 9;
+                st.smokes.push({ x: downed.x, y: downed.y, r: 52, ttl: 9 });
+                setBubble(u, '拉烟', 1.3); emitEvent(st, 'SFX', 'smoke');
+                u.reason = 'SMOKE_FOR_REVIVE';
+              } else {
+                u.reason = 'ABORT_REVIVE_NO_SMOKE';
+                if (u.bubbleTimer <= 0) setBubble(u, '无法救援', 1.3);
+              }
+            } else {
+              const rd = dist(u.x, u.y, downed.x, downed.y);
+              if (rd > 24) {
+                if (u.revBlockedCd && u.revBlockedCd > 0) {
+                  u.reason = 'REVIVE_DEFERRED';
+                } else {
+                  const rx0 = u.x, ry0 = u.y;
+                  moveToward(st, u, downed.x, downed.y, dt, 1.05); u.reason = 'MOVE_REVIVE';
+                  const moved = dist(u.x, u.y, rx0, ry0);
+                  u.revStuckT = moved < dt * 18 ? (u.revStuckT || 0) + dt : 0;
+                  if (u.revStuckT > 1.35) { u.revBlockedCd = 2.8; u.revStuckT = 0; u.reason = 'REVIVE_DEFERRED'; }
+                }
+              } else {
+                const spd = (u.role === 'SUPPORT' ? 1.35 : 0.72) / (1 + downed.downCount * 0.45);
+                downed.reviveProgress += dt * spd; setBubble(u, '救援', 0.4); u.reason = 'REVIVING';
+                if (downed.reviveProgress >= 1) {
+                  downed.status = 'ALIVE'; downed.hp = downed.maxHp * 0.65; downed.reviveProgress = 0;
+                  sq.revives++; st.stats.totalRevives++; setBubble(downed, '归队', 1.1);
+                }
+              }
+              continue;
+            }
+          }
+        }
+
+        // AI Redline #3: Recon beacon placed outside enemy sight cone
+        if (u.role === 'RECON' && sq.team === 'BLUE' && u.beaconCd <= 0 &&
+            st.beacons.filter((b) => b.team === 'BLUE').length < 1 &&
+            (u.layer === -1 || u.x > 340) && !isVisibleToTeam(st, u, 'RED')) {
+          st.beacons.push({ id: `BCN_${st.tick}`, team: 'BLUE', x: u.x, y: u.y, layer: u.layer, hp: 60 });
+          u.beaconCd = 20; setBubble(u, '插信标', 1.6); u.reason = 'PLANT_BEACON_SAFE';
+          emitEvent(st, 'ALERT', '前线重生信标已隐蔽部署', false);
+        }
+
+        // Tactical scatter from incoming enemy/friendly missiles
+        let dodging = false;
+        if (u.layer !== -1 && (!u.isTank || u.disabledTimer <= 0)) {
+          for (const m of st.missiles) {
+            const mTeam = m.team || 'BLUE';
+            if (mTeam === sq.team) continue;
+            const reactWindow = sq.team === 'RED' ? 99 : 2.2;
+            const dodgeMult = u.isTank ? 0.55 : (sq.team === 'RED' ? 1.35 : 0.92);
+            if (m.ttl <= reactWindow && dist(u.x, u.y, m.x, m.y) < m.r + (sq.team === 'RED' ? 25 : 18)) {
+              const ang = Math.atan2(u.y - m.y, u.x - m.x);
+              moveToward(st, u, u.x + Math.cos(ang) * 90, u.y + Math.sin(ang) * 90, dt, dodgeMult);
+              u.reason = 'SCATTER_MISSILE'; if (!u.isTank) setBubble(u, '规避!', 0.5); dodging = true; break;
+            }
+          }
+        }
+
+        // Sector Movement & NavLink Transit
+        if (!dodging && !sq.waitingGo) {
+          const dOrd = dist(u.x, u.y, sq.order.x, sq.order.y);
+          if (!u.isTank && u.layer === 0 && sq.order.layer === 1) {
+            const za = DATA_SCHEMA.map.zipline.a, zb = DATA_SCHEMA.map.zipline.b;
+            if (dist(u.x, u.y, za.x, za.y) > 22) { moveToward(st, u, za.x, za.y, dt, tac.speedMult); u.reason = 'TO_ZIPLINE_UP'; }
+            else { u.transit = { from: { ...za }, to: { ...zb }, t: 0, dur: 1.2, endLayer: 1, safeFallback: { ...za } }; setBubble(u, '滑索上行', 1.0); }
+          } else if (!u.isTank && u.layer === 1 && sq.order.layer === 0) {
+            const za = DATA_SCHEMA.map.zipline.a, zb = DATA_SCHEMA.map.zipline.b;
+            if (dist(u.x, u.y, zb.x, zb.y) > 22) { moveToward(st, u, zb.x, zb.y, dt, tac.speedMult); u.reason = 'TO_ZIPLINE_DOWN'; }
+            else { u.transit = { from: { ...zb }, to: { ...za }, t: 0, dur: 1.0, endLayer: 0, safeFallback: { ...zb } }; setBubble(u, '滑索下行', 1.0); }
+          } else if (!u.isTank && tac.useTunnel && sq.order.x > (DATA_SCHEMA.map.tunnel.entryW.x + DATA_SCHEMA.map.tunnel.entryE.x) * 0.5 && u.x < (DATA_SCHEMA.map.tunnel.entryW.x + DATA_SCHEMA.map.tunnel.entryE.x) * 0.5 - 60 && u.layer === 0 && sq.order.layer === 0) {
+            const ew = DATA_SCHEMA.map.tunnel.entryW, ee = DATA_SCHEMA.map.tunnel.entryE;
+            if (dist(u.x, u.y, ew.x, ew.y) > 26) { moveToward(st, u, ew.x, ew.y, dt, tac.speedMult); u.reason = 'TO_TUNNEL_E'; }
+            else { u.transit = { from: { ...ew }, to: { ...ee }, t: 0, dur: 3.3, endLayer: 0, safeFallback: { ...ew } }; setBubble(u, '地道潜行', 2.0); }
+          } else if (!u.isTank && tac.useTunnel && sq.order.x < (DATA_SCHEMA.map.tunnel.entryW.x + DATA_SCHEMA.map.tunnel.entryE.x) * 0.5 && u.x > (DATA_SCHEMA.map.tunnel.entryW.x + DATA_SCHEMA.map.tunnel.entryE.x) * 0.5 + 60 && u.layer === 0 && sq.order.layer === 0) {
+            const ew = DATA_SCHEMA.map.tunnel.entryW, ee = DATA_SCHEMA.map.tunnel.entryE;
+            if (dist(u.x, u.y, ee.x, ee.y) > 26) { moveToward(st, u, ee.x, ee.y, dt, tac.speedMult); u.reason = 'TO_TUNNEL_W'; }
+            else { u.transit = { from: { ...ee }, to: { ...ew }, t: 0, dur: 3.3, endLayer: 0, safeFallback: { ...ee } }; setBubble(u, '地道回撤', 2.0); }
+          } else {
+            const idx = sq.units.indexOf(u);
+            const face = sq.order.facing ?? 0;
+            const perp = face + Math.PI / 2;
+            const spreadOffsets = [
+              { f: 14, s: -26 }, { f: 14, s: 26 },
+              { f: -18, s: -34 }, { f: -18, s: 34 },
+            ];
+            const off = (!u.isTank && spreadOffsets[idx]) ? spreadOffsets[idx] : { f: 0, s: 0 };
+            let sx = clamp(sq.order.x + Math.cos(face) * off.f + Math.cos(perp) * off.s, 36, W - 36);
+            let sy = clamp(sq.order.y + Math.sin(face) * off.f + Math.sin(perp) * off.s, 36, H - 36);
+            if (u.layer === 0 && collidesWall(sx, sy, 0, 14)) { sx = sq.order.x; sy = sq.order.y; }
+            const dSlot = dist(u.x, u.y, sx, sy);
+            if (!u.isTank && dSlot > 18 && dOrd > 20) {
+              moveToward(st, u, sx, sy, dt, tac.speedMult * (dOrd > 34 ? 1 : 0.72));
+              u.reason = dOrd > 34 ? `MOVE_${sq.tactic}` : 'SPREAD_SECTOR';
+            } else if (u.isTank && dOrd > 28) {
+              moveToward(st, u, sq.order.x, sq.order.y, dt, tac.speedMult);
+              u.reason = `MOVE_${sq.tactic}`;
+            } else if (sq.goCode) {
+              sq.waitingGo = true; u.reason = 'WAIT_GO_CODE';
+            } else {
+              u.reason = 'HOLD_SECTOR';
+              // Subtle local teammate separation so squadmates don't stack on a pixel
+              if (!u.isTank) {
+                for (const m of sq.units) {
+                  if (m.id === u.id || m.status !== 'ALIVE' || m.layer !== u.layer) continue;
+                  const dm = dist(u.x, u.y, m.x, m.y);
+                  if (dm > 0.1 && dm < 24) {
+                    const ang = Math.atan2(u.y - m.y, u.x - m.x);
+                    moveToward(st, u, u.x + Math.cos(ang) * 14, u.y + Math.sin(ang) * 14, dt, 0.35);
+                  }
+                }
+              }
+            }
+            if (sq.order.facing !== undefined) {
+              if (!u.isTank) u.angle = sq.order.facing;
+              else {
+                let df = sq.order.facing - u.angle;
+                while (df > Math.PI) df -= Math.PI * 2;
+                while (df < -Math.PI) df += Math.PI * 2;
+                u.angle += clamp(df, -dt * 1.4, dt * 1.4);
+              }
+            }
+          }
+        }
+
+        if (u.isTank) {
+          if (st.tick % 8 === 0) { st.tracks.push({ x: u.x, y: u.y, a: u.angle }); if (st.tracks.length > 90) st.tracks.shift(); }
+          if (u.disabledTimer > 0) { u.disabledTimer = Math.max(0, u.disabledTimer - dt); if (st.tick % 4 === 0) st.explosions.push({ x: u.x + (st.rng()*14-7), y: u.y + (st.rng()*14-7), r: 14, ttl: 0.35, maxTtl: 0.35 }); }
+          if (u.suppressed < 0.08 && u.hp < u.maxHp && u.disabledTimer <= 0) u.hp = Math.min(u.maxHp, u.hp + dt * 7);
+        }
+
+        // Combat Resolution (Long TTK 4–6s / 3 Burst Exemptions)
+        const enemies = allUnits.filter((e) => e.team !== sq.team && e.status === 'ALIVE' && dist(u.x, u.y, e.x, e.y) <= weaponRange(u) && hasLOS(st, u, e));
+        if (enemies.length > 0 && (tac.engageOnMove || dist(u.x, u.y, sq.order.x, sq.order.y) <= 95)) {
+          enemies.sort((a, b) => {
+            if ((u.role === 'ENGINEER' || sq.tactic === 'AMBUSH') && a.isTank !== b.isTank) return a.isTank ? -1 : 1;
+            return dist(u.x, u.y, a.x, a.y) - dist(u.x, u.y, b.x, b.y);
+          });
+          const tgt = enemies[0];
+          u.turretAngle = Math.atan2(tgt.y - u.y, tgt.x - u.x);
+          if (u.isTank) {
+            if (u.disabledTimer <= 0) {
+              // Pinning front threat (IRON-5 or Assault in front) keeps heavy hull distracted!
+              const pinThreat = enemies.find((e) => e.isTank) || enemies.find((e) => e.role === 'ASSAULT') || tgt;
+              const want = Math.atan2(pinThreat.y - u.y, pinThreat.x - u.x);
+              let diff = want - u.angle;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              const turnRate = u.team === 'RED' ? 0.56 : 1.1; // Balanced turn rate for real flanking tension!
+              u.angle += clamp(diff, -dt * turnRate, dt * turnRate);
+            }
+            u.reason = u.disabledTimer > 0 ? 'TANK_DISABLED' : 'TANK_FRONT_LOCK';
+          } else {
+            u.angle = u.turretAngle;
+          }
+
+          if (u.fireCd <= 0) {
+            if (u.role === 'ENGINEER' && tgt.isTank && u.rpgCd <= 0) {
+              u.rpgCd = 3.2; u.fireCd = 0.8;
+              const hitAng = Math.atan2(u.y - tgt.y, u.x - tgt.x);
+              let rel = Math.abs(hitAng - tgt.angle);
+              while (rel > Math.PI) rel = Math.abs(rel - Math.PI * 2);
+              const mult = rel < 0.7 ? 0.35 : (rel < 2.1 ? 1.55 : 2.35);
+              applyDamage(st, tgt, Math.round(92 * mult), sq, mult > 1.2);
+              st.tracers.push({ x1: u.x, y1: u.y, x2: tgt.x, y2: tgt.y, color: '#FFD166', ttl: 0.22, w: 3.2 });
+              if (mult <= 1.2) {
+                st.explosions.push({ x: tgt.x, y: tgt.y, r: 22, ttl: 0.26, maxTtl: 0.26 });
+                emitEvent(st, 'SFX', 'rpg');
+              }
+              st.flashes.push({ x: u.x, y: u.y, r: 10, color: '#FFD166', ttl: 0.1 });
+              if (mult > 1.2) {
+                const rpgDmg = Math.round(92 * mult);
+                const aliveAfter = tgt.status === 'ALIVE';
+                st.hitstop = 0.12;
+                st.explosions.push({ x: tgt.x, y: tgt.y, r: 44, ttl: 0.42, maxTtl: 0.42 });
+                setBubble(u, '侧甲爆破!', 1.8); sq.tankHits++; st.stats.tankSideHits++;
+                emitEvent(st, 'SHAKE', 13);
+                emitEvent(st, 'SFX', 'boom');
+                if (aliveAfter) {
+                  tgt.disabledTimer = Math.max(tgt.disabledTimer, 2.8);
+                  st.popups.push({ x: tgt.x, y: tgt.y - 30, text: `爆甲 -${rpgDmg}! 瘫痪`, color: '#FFD166', ttl: 1.5 });
+                  if (st.crippleAlertCd <= 0) {
+                    st.crippleAlertCd = 3.0;
+                    emitEvent(st, 'ALERT', tgt.team === 'BLUE' ? '警告！IRON-5 侧/后甲受击瘫痪！' : '🔥 侧翼工程兵爆破敌坦！敌坦瘫痪 2.8s！', tgt.team === 'BLUE');
+                  }
+                } else {
+                  st.popups.push({ x: tgt.x, y: tgt.y - 30, text: `绝杀 -${rpgDmg}!`, color: '#FFD166', ttl: 1.7 });
+                }
+              }
+            } else if (u.isTank) {
+              u.fireCd = 1.35;
+              const exposed = !isUnderCover(tgt);
+              applyDamage(st, tgt, tgt.isTank ? 56 : (exposed ? 48 : 26), sq, false);
+              st.tracers.push({ x1: u.x, y1: u.y, x2: tgt.x, y2: tgt.y, color: '#FFBC42', ttl: 0.18, w: 4 });
+              st.explosions.push({ x: tgt.x, y: tgt.y, r: exposed ? 25 : 15, ttl: 0.22, maxTtl: 0.22 });
+              st.flashes.push({ x: u.x + Math.cos(u.turretAngle)*24, y: u.y + Math.sin(u.turretAngle)*24, r: 14, color: '#FFBC42', ttl: 0.11 });
+              if (!tgt.isTank) emitEvent(st, 'SHAKE', 3);
+              emitEvent(st, 'SFX', 'cannon');
+            } else {
+              u.fireCd = 0.25;
+              let dmg = DATA_SCHEMA.classes[u.role].dps * 0.25 * tac.dmgMult;
+              if (u.layer === 1 && tgt.layer === 0) dmg *= 1.35;
+              if (u.coverBuff) dmg *= 1.15;
+              if (sq.team === 'BLUE' && st.rushTimer > 0) dmg *= 1.08;
+              const tgtSq = st.squads.find((s) => s.id === tgt.squadId);
+              const tgtTac = DATA_SCHEMA.tactics[tgtSq ? tgtSq.tactic : 'HOLD'];
+              if (isUnderCover(tgt) && !(u.layer === 1 && tgt.layer === 0)) dmg *= 0.70;
+              dmg *= (tgtTac ? tgtTac.defMult : 1);
+              if (tgt.isTank) dmg *= 0.12;
+              applyDamage(st, tgt, dmg, sq, false);
+              st.tracers.push({ x1: u.x, y1: u.y, x2: tgt.x, y2: tgt.y, color: sq.team === 'BLUE' ? '#8AC4FF' : '#FF8A6B', ttl: 0.1, w: 1.4 });
+              if (st.rng() < 0.22) emitEvent(st, 'SFX', 'hit');
+            }
+          }
+        }
+      }
+    }
+
+    // Multi-Objective A / B / C Capture, Majority Ticket Bleed & Dynamic Attack/Defense Posture
+    const objDefs = DATA_SCHEMA.map.objectives || [DATA_SCHEMA.map.objective];
+    let blueOwned = 0, redOwned = 0;
+    for (let oi = 0; oi < objDefs.length; oi++) {
+      const o = objDefs[oi];
+      const os = st.objStates[oi];
+      if (!os) continue;
+      let bIn = 0, rIn = 0;
+      for (const sq of st.squads) {
+        for (const u of sq.units) {
+          if (u.status !== 'ALIVE' || u.layer === -1) continue;
+          if (o.layer !== undefined && u.layer !== o.layer) continue;
+          if (dist(u.x, u.y, o.x, o.y) <= o.r) {
+            if (sq.team === 'BLUE') bIn += (u.isTank ? 2 : 1); else rIn += (u.isTank ? 2 : 1);
+          }
+        }
+      }
+      if (bIn > rIn) os.progress = Math.min(100, os.progress + dt * (bIn - rIn) * 4.6);
+      else if (rIn > bIn) os.progress = Math.max(-100, os.progress - dt * (rIn - bIn) * 4.6);
+      const prevOwner = os.owner;
+      os.owner = os.progress >= 35 ? 'BLUE' : (os.progress <= -35 ? 'RED' : 'CONTESTED');
+      if (os.owner === 'BLUE') blueOwned++;
+      else if (os.owner === 'RED') redOwned++;
+      if (prevOwner !== os.owner && os.owner === 'BLUE') {
+        emitEvent(st, 'ALERT', `✓ 已夺取据点 ${os.key}（控点 ${blueOwned}/${objDefs.length}）`, false);
+        emitEvent(st, 'SFX', 'go');
+      } else if (prevOwner === 'BLUE' && os.owner !== 'BLUE') {
+        emitEvent(st, 'ALERT', `⚠ 丢失据点 ${os.key}（当前控点 ${blueOwned}/${objDefs.length}）`, true);
+      }
+      if (oi === 1 || objDefs.length === 1) { st.objProgress = os.progress; st.objOwner = os.owner; }
+    }
+    st.posture = blueOwned > redOwned ? 'DEFEND' : (redOwned > blueOwned ? 'ATTACK' : 'CONTESTED');
+    const prevRedStrat = st.redStrategy;
+    st.redStrategy = redOwned >= blueOwned ? 'DEFEND' : 'ATTACK';
+    if (prevRedStrat !== st.redStrategy) {
+      const targetDef = objDefs.find((o, idx) => st.objStates[idx] && st.objStates[idx].owner === 'BLUE') || objDefs[1] || objDefs[0];
+      for (const rs of st.squads) {
+        if (rs.team !== 'RED' || rs.callsign === 'OPF-R') continue;
+        if (st.redStrategy === 'ATTACK' && targetDef && targetDef.layer === 0) {
+          rs.tactic = 'ASSAULT';
+          rs.order = { sectorId: null, x: targetDef.x + (rs.type === 'TANK' ? 50 : 0), y: targetDef.y, layer: 0, label: `反扑${targetDef.key}`, facing: Math.PI };
+        } else if (st.redStrategy === 'DEFEND') {
+          rs.tactic = 'HOLD';
+        }
+      }
+      emitEvent(st, 'ALERT', st.redStrategy === 'ATTACK' ? `⚠ 敌军转入【攻势】，反扑据点 ${targetDef ? targetDef.key : 'B'}！` : '✓ 敌军转入【守势】，收缩固守现有据点', st.redStrategy === 'ATTACK');
+    }
+    if (!st.counterTriggered && st.objProgress >= 18) {
+      st.counterTriggered = true;
+      for (const rs of st.squads) {
+        if (rs.team === 'RED' && (rs.callsign === 'OPF-E' || rs.callsign === 'OPF-T')) {
+          rs.tactic = 'ASSAULT';
+          rs.order = { sectorId: null, x: rs.type === 'TANK' ? 765 : 700, y: 340, layer: 0, label: '敌反扑', facing: Math.PI };
+        }
+      }
+      emitEvent(st, 'ALERT', '⚠ 危情！敌军东侧主力与重坦正在反扑 A 点！按 Space 暂停调防', true);
+    }
+    if (st.enemyMissileCd > 0) st.enemyMissileCd -= dt;
+    if (st.enemyMissileCd <= 0 && st.time >= 24 && st.redTickets > 10) {
+      const blues = st.squads.filter((s) => s.team === 'BLUE').flatMap((s) => s.units).filter((u) => u.status === 'ALIVE' && u.layer !== -1 && u.x > 260);
+      if (blues.length >= 2) {
+        let best = blues[0], bestCnt = -1;
+        for (const u of blues) {
+          const cnt = blues.filter((v) => dist(u.x, u.y, v.x, v.y) < 95).length;
+          if (cnt > bestCnt) { bestCnt = cnt; best = u; }
+        }
+        st.enemyMissileCd = 25;
+        st.missiles.push({ x: best.x, y: best.y, r: 88, ttl: 3.0, maxTtl: 3.0, beepT: 0, team: 'RED' });
+        emitEvent(st, 'SFX', 'beep');
+        emitEvent(st, 'ALERT', '🚨 敌方制导打击来袭！按 Space 暂停撤离红圈！', true);
+      }
+    }
+    if (blueOwned > redOwned) st.redTickets = Math.max(0, st.redTickets - dt * (blueOwned === objDefs.length ? 2.10 : 0.88));
+    if (redOwned > blueOwned) st.blueTickets = Math.max(0, st.blueTickets - dt * (redOwned === objDefs.length ? 1.85 : 1.08));
+
+    if (st.autoGo) {
+      const tagged = st.squads.filter((s) => s.team === 'BLUE' && s.goCode);
+      const anyReady = tagged.some((s) => s.waitingGo);
+      if (anyReady) st.autoGoWait += dt; else st.autoGoWait = 0;
+      if (tagged.length > 0 && (tagged.every((s) => s.waitingGo) || st.autoGoWait >= 12.0)) {
+        st.autoGoWait = 0;
+        applyCommand(st, { type: 'TRIGGER_GO' });
+      }
+    }
+
+    for (let i = st.beacons.length - 1; i >= 0; i--) {
+      const b = st.beacons[i];
+      if (allUnits.some((e) => e.team === 'RED' && e.status === 'ALIVE' && dist(e.x, e.y, b.x, b.y) < 42 && e.layer === b.layer)) {
+        b.hp -= dt * 30;
+        if (b.hp <= 0) { st.beacons.splice(i, 1); st.stats.beaconsLost++; emitEvent(st, 'ALERT', '警告！前线信标丢失！', true); }
+      }
+    }
+
+    if (st.redTickets <= 0 || st.blueTickets <= 0) {
+      st.phase = 'END'; st.winner = st.redTickets <= 0 ? 'BLUE' : 'RED';
+      emitEvent(st, 'END', st.winner);
+    }
+  }
+
+  // Headless Automated Balance / Determinism Self-Test (Runs without DOM/Canvas!)
+  function runHeadlessCheck(seed, templates, plan, seconds = 60) {
+    const hs = createSimState(seed, templates, plan);
+    hs.paused = false; hs.phase = 'PLAY';
+    const steps = Math.round(seconds / FIXED_DT);
+    let hasNaN = false;
+    for (let i = 0; i < steps; i++) {
+      stepSim(hs, FIXED_DT);
+      if (hs.phase === 'END') break;
+    }
+    for (const sq of hs.squads) for (const u of sq.units) {
+      if (Number.isNaN(u.x) || Number.isNaN(u.y) || Number.isNaN(u.hp)) hasNaN = true;
+    }
+    return {
+      ticks: hs.tick, time: hs.time.toFixed(1), hash: computeStateHash(hs),
+      hasNaN, kills: hs.stats.totalKills, revives: hs.stats.totalRevives,
+      tankHits: hs.stats.tankSideHits, blueT: Math.ceil(hs.blueTickets), redT: Math.ceil(hs.redTickets),
+      owner: hs.objOwner,
+    };
+  }
+
+  // =========================================================================
+  // LAYER 4: VIEW / SANDTABLE ADAPTER (Swappable greybox renderer — art later)
+  // =========================================================================
+  let audioCtx = null, muted = false;
+  function ensureAudio() {
+    if (muted) return null;
+    if (!audioCtx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) audioCtx = new AC(); }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    return audioCtx;
+  }
+  const sfxLast = {};
+  function sfx(type) {
+    const c = ensureAudio(); if (!c) return;
+    const nowMs = performance.now();
+    const minGap = (type === 'hit') ? 45 : (type === 'cannon' || type === 'rpg' ? 140 : 180);
+    if (sfxLast[type] && nowMs - sfxLast[type] < minGap) return;
+    sfxLast[type] = nowMs;
+    const t = c.currentTime;
+    const noiseBurst = (dur, freq, vol, q = 0.9) => {
+      const buf = c.createBuffer(1, Math.floor(c.sampleRate * dur), c.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (d.length * 0.32));
+      const src = c.createBufferSource(); src.buffer = buf;
+      const flt = c.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.setValueAtTime(freq, t); flt.Q.value = q;
+      const gn = c.createGain(); gn.gain.setValueAtTime(vol, t); gn.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      src.connect(flt); flt.connect(gn); gn.connect(c.destination); src.start(t);
+    };
+    const tone = (freq, endF, dur, vol, wave = 'triangle', delay = 0) => {
+      const o = c.createOscillator(); const gn = c.createGain();
+      o.type = wave; o.frequency.setValueAtTime(freq, t + delay);
+      if (endF) o.frequency.exponentialRampToValueAtTime(endF, t + delay + dur);
+      gn.gain.setValueAtTime(vol, t + delay); gn.gain.exponentialRampToValueAtTime(0.001, t + delay + dur);
+      o.connect(gn); gn.connect(c.destination); o.start(t + delay); o.stop(t + delay + dur + 0.02);
+    };
+    if (type === 'hit') { tone(1220, 480, 0.038, 0.035); }
+    else if (type === 'cannon') { tone(125, 28, 0.28, 0.14, 'sawtooth'); noiseBurst(0.24, 520, 0.13); }
+    else if (type === 'rpg') { tone(310, 68, 0.22, 0.08, 'square'); noiseBurst(0.20, 1200, 0.08); }
+    else if (type === 'beep') { tone(920, 880, 0.08, 0.055, 'sine'); }
+    else if (type === 'smoke') { noiseBurst(0.32, 1600, 0.075, 1.4); }
+    else if (type === 'alert') { tone(680, 520, 0.07, 0.055, 'square'); tone(480, 420, 0.09, 0.05, 'square', 0.08); noiseBurst(0.06, 2600, 0.03); }
+    else if (type === 'go') { tone(440, 440, 0.11, 0.06, 'triangle'); tone(660, 660, 0.12, 0.06, 'triangle', 0.08); tone(880, 880, 0.18, 0.065, 'triangle', 0.16); noiseBurst(0.18, 1800, 0.05); }
+    else if (type === 'boom') { tone(98, 22, 0.42, 0.18, 'sawtooth'); noiseBurst(0.45, 360, 0.20); }
+  }
+
+  let prepSquads = [
+    { id: 0, callsign: 'ALPHA-1', type: 'INF', roles: [...DATA_SCHEMA.presets.balanced[0]] },
+    { id: 1, callsign: 'BRAVO-2', type: 'INF', roles: [...DATA_SCHEMA.presets.balanced[1]] },
+    { id: 2, callsign: 'CHARLIE-3', type: 'INF', roles: [...DATA_SCHEMA.presets.balanced[2]] },
+    { id: 3, callsign: 'DELTA-4', type: 'INF', roles: [...DATA_SCHEMA.presets.balanced[3]] },
+    { id: 4, callsign: 'IRON-5', type: 'TANK', roles: ['DRIVER','GUNNER','MG','TECH'] },
+  ];
+  const defaultPlan = [
+    { sectorId: 'FRONT_W', tactic: 'ASSAULT', facing: 0, goCode: false },
+    { sectorId: 'FLANK_E', tactic: 'AMBUSH',  facing: 0, goCode: true },
+    { sectorId: 'OBJ_A',   tactic: 'HOLD',    facing: 0, goCode: false },
+    { sectorId: 'RIDGE_W', tactic: 'HOLD',    facing: Math.PI * 0.25, goCode: false },
+    { sectorId: 'STAGE_W', tactic: 'ASSAULT', facing: 0, goCode: true },
+  ];
+
+  let state = null;
+  let selectedSquadId = 0;
+  let allSquadsMode = false;
+  let deployDraft = null;
+  let radioHistory = [];
+  let activeSlot = null;
+  let activeTool = null; // null | 'smoke' | 'missile'
+  let xray = false, showDebugLabels = false;
+  let hoverWorld = null;
+  let shake = 0, reduceMotion = false, alertText = '', alertTimer = 0, alertUrgent = false;
+  let rafId = null, lastTs = 0, accum = 0;
+  const FACING_DIRS = [
+    { label: '↑', rad: -Math.PI / 2 }, { label: '→', rad: 0 },
+    { label: '↓', rad: Math.PI / 2 },  { label: '←', rad: Math.PI },
+  ];
+
+  function drainEvents() {
+    while (state.events.length > 0) {
+      const ev = state.events.shift();
+      if (ev.type === 'SFX') sfx(ev.text);
+      else if (ev.type === 'SHAKE') shake = Math.max(shake, ev.text);
+      else if (ev.type === 'ALERT') { alertText = ev.text; alertTimer = ev.urgent ? 4.2 : 3.2; alertUrgent = ev.urgent; sfx('alert'); }
+      else if (ev.type === 'END') showEndModal();
+    }
+  }
+  function dispatch(cmd) {
+    applyCommand(state, cmd);
+    drainEvents();
+    renderDeployPopover();
+    renderHUD();
+    renderTechDrawer();
+  }
+
+  function switchMap(mapId) {
+    const entry = MAP_LIBRARY[mapId];
+    if (!entry) return;
+    currentMapId = mapId;
+    DATA_SCHEMA.map = entry.map;
+    DATA_SCHEMA.enemyBlueprint = entry.enemyBlueprint;
+    if (typeof bakeSandtable === 'function') bakeSandtable(mapId);
+    if (typeof rebuild3DMap === 'function') rebuild3DMap();
+    const btn = document.getElementById('btn-map');
+    if (btn) btn.textContent = `${entry.map.name} ⇄`;
+    const seed = parseInt(document.getElementById('inp-seed').value, 10) || 2035;
+    startMatch(seed);
+  }
+  function startMatch(seed) {
+    const plan = currentMapId === 'slice_02_siege_alley'
+      ? [
+          { sectorId: 'FRONT_W',  tactic: 'HOLD',    facing: 0, goCode: false },
+          { sectorId: 'FLANK_NE', tactic: 'AMBUSH',  facing: Math.PI * 0.5, goCode: true },
+          { sectorId: 'FRONT_W',  tactic: 'ASSAULT', facing: 0, goCode: false },
+          { sectorId: 'ROOF_N',   tactic: 'HOLD',    facing: Math.PI * 0.4, goCode: false },
+          { sectorId: 'STAGE_W',  tactic: 'ASSAULT', facing: 0, goCode: true },
+        ]
+      : defaultPlan;
+    state = createSimState(seed, prepSquads, plan);
+    selectedSquadId = 0; allSquadsMode = false; deployDraft = null; activeSlot = null; activeTool = null; radioHistory = [];
+    alertText = '沙盘布阵态：点击地图八角阵地指派小队与战术，按 Space 开始推演';
+    alertTimer = 4.0; alertUrgent = false;
+    renderHUD(); renderTechDrawer(); renderDeployPopover();
+  }
+
+  // Canvas Setup
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  let viewScale = 1, viewOx = 0, viewOy = 0;
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.floor(window.innerWidth * dpr);
+    canvas.height = Math.floor(window.innerHeight * dpr);
+    canvas.style.width = window.innerWidth + 'px';
+    canvas.style.height = window.innerHeight + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    viewScale = Math.min(window.innerWidth / W, window.innerHeight / H);
+    viewOx = (window.innerWidth - W * viewScale) / 2;
+    viewOy = (window.innerHeight - H * viewScale) / 2;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+  let cameraZoom = 1.0; // 0.72x (宏观平面) ~ 1.95x (近距 3D 战术)
+  let cameraPanX = 0, cameraPanY = 0; // Right-drag or WASD pan when zoomed
+  let viewMode = 'AUTO'; // 'AUTO' | '2D' | '3D'
+  const ZOOM_3D_IN = 1.22;
+  const ZOOM_3D_OUT = 1.06;
+  let _offline3DWarned = false;
+  function clampPan() {
+    const mx = Math.max(0, (cameraZoom - 1) * 320);
+    const my = Math.max(0, (cameraZoom - 1) * 190);
+    cameraPanX = clamp(cameraPanX, -mx, mx);
+    cameraPanY = clamp(cameraPanY, -my, my);
+  }
+  function getEffScale() { return viewScale * cameraZoom; }
+  function getEffOx() { return (window.innerWidth - W * getEffScale()) / 2 + cameraPanX; }
+  function getEffOy() { return (window.innerHeight - H * getEffScale()) / 2 + cameraPanY; }
+  function screenToWorld(cx, cy) { return { x: (cx - getEffOx()) / getEffScale(), y: (cy - getEffOy()) / getEffScale() }; }
+
+  // Procedural Topographical Desert Sandtable Background (Cached Offscreen Canvas)
+  const bgCanvas = document.createElement('canvas');
+  bgCanvas.width = W; bgCanvas.height = H;
+  function bakeSandtable(mapId) {
+    const isUrban = mapId === 'slice_02_siege_alley';
+    const g = bgCanvas.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, W, H);
+    if (isUrban) {
+      grad.addColorStop(0, '#6B7075');
+      grad.addColorStop(0.5, '#767B80');
+      grad.addColorStop(1, '#5D6268');
+    } else {
+      grad.addColorStop(0, '#9E9381');
+      grad.addColorStop(0.5, '#ADA08B');
+      grad.addColorStop(1, '#8F8473');
+    }
+    g.fillStyle = grad; g.fillRect(0, 0, W, H);
+
+    // Subtle geological grain specks
+    const r = mulberry32(4207);
+    for (let i = 0; i < 1600; i++) {
+      g.fillStyle = r() > 0.5 ? 'rgba(255,248,230,0.09)' : 'rgba(60,48,32,0.08)';
+      g.fillRect(r() * W, r() * H, 2 + r() * 3, 2);
+    }
+
+    if (!isUrban) {
+      // Topographical contour rings (断层高地沙盘等高线)
+      g.strokeStyle = 'rgba(72,58,40,0.16)'; g.lineWidth = 1.2;
+      const drawContour = (cx, cy, rx, ry, rot) => {
+        for (let k = 1; k <= 4; k++) {
+          g.save(); g.translate(cx, cy); g.rotate(rot);
+          g.beginPath(); g.ellipse(0, 0, rx * k * 0.45, ry * k * 0.45, 0, 0, Math.PI * 2); g.stroke();
+          g.restore();
+        }
+      };
+      drawContour(610, 140, 260, 120, -0.05);
+      drawContour(160, 560, 180, 100, 0.25);
+      drawContour(1030, 520, 200, 120, -0.2);
+    }
+
+    // Tactical grid
+    g.strokeStyle = 'rgba(42,35,26,0.09)'; g.lineWidth = 1;
+    for (let x = 0; x <= W; x += 60) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+    for (let y = 0; y <= H; y += 60) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+
+    if (isUrban) {
+      // Sidewalk curbs & cross-street concrete blocks (DK2 gritty urban street)
+      g.fillStyle = 'rgba(42,46,50,0.45)';
+      g.fillRect(0, 266, W, 148);
+      g.fillStyle = 'rgba(130,136,142,0.22)';
+      g.fillRect(0, 250, W, 16); g.fillRect(0, 414, W, 16);
+      g.fillStyle = 'rgba(220,210,180,0.18)';
+      for (let x = 20; x < W; x += 72) { g.fillRect(x, 338, 34, 4); }
+      // Rooftop building silhouettes flanking north & south
+      g.fillStyle = 'rgba(45,49,54,0.34)';
+      g.fillRect(80, 40, 170, 95); g.fillRect(290, 40, 140, 88); g.fillRect(920, 40, 200, 105);
+      g.fillRect(80, 560, 120, 100); g.fillRect(960, 560, 160, 100);
+      g.strokeStyle = 'rgba(255,255,255,0.08)'; g.lineWidth = 2;
+      g.strokeRect(80, 40, 170, 95); g.strokeRect(290, 40, 140, 88); g.strokeRect(920, 40, 200, 105);
+    }
+    if (!isUrban) {
+      // Environmental props (rock outcrops, supply crates, sandbag accents — desert dam vibe)
+      const rocks = [
+        [140, 110, 16], [240, 175, 11], [355, 88, 14], [890, 92, 17],
+        [1045, 185, 14], [1085, 455, 19], [995, 610, 15], [140, 445, 12],
+        [430, 600, 13], [760, 615, 14], [520, 495, 10],
+      ];
+      for (const [rx, ry, rr] of rocks) {
+        g.fillStyle = 'rgba(40,32,20,0.22)'; g.beginPath(); g.ellipse(rx + 4, ry + 5, rr, rr * 0.72, 0.2, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#8B7D68'; g.beginPath(); g.ellipse(rx, ry, rr, rr * 0.7, 0.2, 0, Math.PI * 2); g.fill();
+        g.fillStyle = 'rgba(255,245,220,0.16)'; g.beginPath(); g.ellipse(rx - rr * 0.22, ry - rr * 0.18, rr * 0.55, rr * 0.35, 0.2, 0, Math.PI * 2); g.fill();
+      }
+      const crates = [[195, 290], [218, 292], [610, 270], [678, 430], [835, 285]];
+      for (const [cx, cy] of crates) {
+        g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(cx + 3, cy + 3, 15, 11);
+        g.fillStyle = '#4B5246'; g.fillRect(cx, cy, 15, 11);
+        g.strokeStyle = '#3A4034'; g.lineWidth = 1; g.strokeRect(cx, cy, 15, 11);
+        g.fillStyle = 'rgba(255,209,102,0.5)'; g.fillRect(cx + 3, cy + 4, 9, 2);
+      }
+    } else {
+      // Urban jersey barriers & street cover accents
+      const barriers = [[240, 282], [240, 392], [515, 315], [715, 370], [935, 305], [935, 372]];
+      for (const [bx, by] of barriers) {
+        g.fillStyle = 'rgba(0,0,0,0.32)'; g.fillRect(bx + 3, by + 3, 24, 9);
+        g.fillStyle = '#9EA4AA'; g.fillRect(bx, by, 24, 9);
+        g.fillStyle = 'rgba(255,190,66,0.65)'; g.fillRect(bx + 2, by + 1, 6, 7); g.fillRect(bx + 16, by + 1, 6, 7);
+      }
+    }
+
+    // Compass rose in bottom-left
+    g.save(); g.translate(58, H - 56);
+    g.strokeStyle = 'rgba(30,26,20,0.38)'; g.lineWidth = 1.5;
+    g.beginPath(); g.arc(0, 0, 22, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = 'rgba(30,26,20,0.55)'; g.font = 'bold 10px sans-serif'; g.textAlign = 'center';
+    g.fillText('N', 0, -25);
+    g.beginPath(); g.moveTo(0, -18); g.lineTo(5, 0); g.lineTo(-5, 0); g.closePath(); g.fill();
+    g.restore();
+  }
+  bakeSandtable(currentMapId);
+
+  // Greybox Sandtable Renderer (Art replaceable with ZERO SimCore edits!)
+  function render() {
+    if (!state) return;
+    ctx.fillStyle = '#0F141A';
+    ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+
+    const sx = (!reduceMotion && shake > 0) ? (Math.random() * 2 - 1) * shake : 0;
+    const sy = (!reduceMotion && shake > 0) ? (Math.random() * 2 - 1) * shake : 0;
+    ctx.save();
+    ctx.translate(getEffOx() + sx, getEffOy() + sy);
+    ctx.scale(getEffScale(), getEffScale());
+
+    // 1. Illuminated Topographical Sandtable Surface
+    ctx.drawImage(bgCanvas, 0, 0);
+    // Commander Non-Omniscient Fog of War shading (only friendly units & Recon beacons grant sight!)
+    if (state.phase !== 'END') {
+      ctx.save();
+      ctx.fillStyle = 'rgba(8, 12, 18, 0.30)';
+      ctx.beginPath(); ctx.rect(0, 0, W, H);
+      for (const sq of state.squads) {
+        if (sq.team !== 'BLUE') continue;
+        for (const u of sq.units) {
+          if (u.status !== 'ALIVE' || u.layer === -1) continue;
+          const vr = u.isTank ? 280 : (u.role === 'RECON' ? 350 : 275) * (u.layer === 1 ? 1.18 : 1);
+          ctx.moveTo(u.x + vr, u.y); ctx.arc(u.x, u.y, vr, 0, Math.PI * 2, true);
+        }
+      }
+      for (const b of state.beacons) {
+        if (b.team !== 'BLUE') continue;
+        ctx.moveTo(b.x + 215, b.y); ctx.arc(b.x, b.y, 215, 0, Math.PI * 2, true);
+      }
+      ctx.fill('evenodd');
+      ctx.restore();
+    }
+    if (xray) { ctx.fillStyle = 'rgba(18, 28, 38, 0.42)'; ctx.fillRect(0, 0, W, H); }
+    ctx.strokeStyle = 'rgba(32,26,18,0.55)'; ctx.lineWidth = 7; ctx.strokeRect(3, 3, W - 6, H - 6);
+    ctx.strokeStyle = 'rgba(255,209,102,0.38)'; ctx.lineWidth = 1.5; ctx.strokeRect(8, 8, W - 16, H - 16);
+    ctx.fillStyle = 'rgba(40,32,22,0.55)'; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
+    ['A','B','C','D','E','F'].forEach((c, i) => ctx.fillText(c, 100 + i * 200, 20));
+    ['1','2','3','4'].forEach((c, i) => ctx.fillText(c, 18, 100 + i * 160));
+
+    // Main Lane
+    ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(0, 298, W, 84);
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.setLineDash([12, 12]);
+    ctx.beginPath(); ctx.moveTo(0, 340); ctx.lineTo(W, 340); ctx.stroke(); ctx.setLineDash([]);
+
+    // Underground Tunnel (-1)
+    const tp = DATA_SCHEMA.map.tunnel.path;
+    ctx.save();
+    ctx.strokeStyle = xray ? '#2EE6D6' : 'rgba(46,230,214,0.28)';
+    ctx.lineWidth = xray ? 16 : 10; ctx.lineCap = 'round';
+    if (!xray) ctx.setLineDash([10, 10]);
+    ctx.beginPath(); ctx.moveTo(tp[0].x, tp[0].y); for (let i = 1; i < tp.length; i++) ctx.lineTo(tp[i].x, tp[i].y); ctx.stroke();
+    ctx.setLineDash([]); ctx.restore();
+
+    // High Ground (+1)
+    const hg = DATA_SCHEMA.map.highGround;
+    ctx.fillStyle = 'rgba(0,0,0,0.32)'; ctx.fillRect(hg.x + 6, hg.y + 8, hg.w, hg.h);
+    ctx.fillStyle = '#3B4654'; ctx.fillRect(hg.x, hg.y, hg.w, hg.h);
+    ctx.strokeStyle = '#6D8198'; ctx.lineWidth = 2.5; ctx.strokeRect(hg.x, hg.y, hg.w, hg.h);
+    ctx.fillStyle = '#C8D8E8'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'left'; ctx.fillText(hg.label, hg.x + 10, hg.y + 18);
+
+    // Zipline NavLink
+    const zl = DATA_SCHEMA.map.zipline;
+    ctx.strokeStyle = '#2EE6D6'; ctx.lineWidth = 2.5; ctx.setLineDash([6, 4]);
+    ctx.beginPath(); ctx.moveTo(zl.a.x, zl.a.y); ctx.lineTo(zl.b.x, zl.b.y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#2EE6D6'; ctx.font = 'bold 9.5px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('滑索 ▲', (zl.a.x + zl.b.x) / 2 - 20, (zl.a.y + zl.b.y) / 2);
+
+    // Objective A with live holographic capture arc
+    const obj = DATA_SCHEMA.map.objective;
+    ctx.beginPath(); ctx.arc(obj.x, obj.y, obj.r, 0, Math.PI * 2);
+    ctx.fillStyle = state.objOwner === 'BLUE' ? 'rgba(45,142,255,0.16)' : (state.objOwner === 'RED' ? 'rgba(255,77,46,0.14)' : 'rgba(255,209,102,0.18)');
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 2; ctx.stroke();
+    const prog = Math.abs(state.objProgress) / 100;
+    ctx.beginPath(); ctx.arc(obj.x, obj.y, obj.r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
+    ctx.strokeStyle = state.objProgress >= 0 ? '#2D8EFF' : '#FF4D2E';
+    ctx.lineWidth = 4.5; ctx.stroke();
+
+    // Concrete Cover Walls with directional sun shadow & top bevel
+    for (const w of DATA_SCHEMA.map.walls) {
+      ctx.fillStyle = 'rgba(25,20,14,0.34)'; ctx.fillRect(w.x + 5, w.y + 6, w.w, w.h);
+      ctx.fillStyle = '#6B706B'; ctx.fillRect(w.x, w.y, w.w, w.h);
+      ctx.fillStyle = 'rgba(255,250,235,0.16)'; ctx.fillRect(w.x + 1, w.y + 1, w.w - 2, Math.min(4, w.h - 2));
+      ctx.strokeStyle = '#3E423E'; ctx.lineWidth = 1.5; ctx.strokeRect(w.x, w.y, w.w, w.h);
+    }
+
+    // Tracks & Craters
+    for (const c of state.craters) {
+      ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Beacons
+    for (const b of state.beacons) {
+      ctx.fillStyle = '#2EE6D6'; ctx.beginPath(); ctx.arc(b.x, b.y, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.fillStyle = '#2EE6D6'; ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('信标', b.x, b.y - 11);
+    }
+
+    // Sandtable Octagonal Deployment Sectors (Position-First!)
+    const blueSqs = state.squads.filter((sq) => sq.team === 'BLUE');
+    const hovSec = (hoverWorld && !activeTool) ? DATA_SCHEMA.map.sectors.find((s) => dist(hoverWorld.x, hoverWorld.y, s.x, s.y) < 42) : null;
+    for (const sec of DATA_SCHEMA.map.sectors) {
+      const seated = blueSqs.filter((sq) => sq.order.sectorId === sec.id);
+      const isAct = activeSlot && activeSlot.sectorId === sec.id;
+      const isHov = hovSec && hovSec.id === sec.id;
+      const r = isAct || isHov ? 32 : 28;
+      ctx.save();
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const ang = (Math.PI / 4) * i + Math.PI / 8;
+        const px = sec.x + Math.cos(ang) * r, py = sec.y + Math.sin(ang) * r;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = isAct ? 'rgba(255,209,102,0.22)' : (seated.length > 0 ? 'rgba(45,142,255,0.16)' : (isHov ? 'rgba(46,230,214,0.14)' : 'rgba(15,20,26,0.34)'));
+      ctx.fill();
+      ctx.strokeStyle = isAct ? '#FFD166' : (isHov ? '#2EE6D6' : (seated.length > 0 ? '#5AA9FF' : 'rgba(255,255,255,0.34)'));
+      ctx.lineWidth = isAct || isHov ? 2.4 : 1.4;
+      if (seated.length === 0 && !isAct && !isHov) ctx.setLineDash([5, 4]);
+      ctx.stroke(); ctx.setLineDash([]);
+
+      // Slot Label Tag with Capacity (x/cap) & Prefer Role/Tactic Hint!
+      const prefRole = DATA_SCHEMA.classes[sec.preferRole] ? DATA_SCHEMA.classes[sec.preferRole].short : '';
+      const prefTac = DATA_SCHEMA.tactics[sec.preferTactic] ? DATA_SCHEMA.tactics[sec.preferTactic].label.slice(0, 2) : '';
+      const lbl = `${sec.label} ${seated.length}/${sec.cap}`;
+      const sub = `荐:${prefTac}·${prefRole}`;
+      const lw = Math.max(lbl.length * 7.8, sub.length * 8.2) + 12;
+      ctx.fillStyle = 'rgba(13,18,25,0.90)'; ctx.fillRect(sec.x - lw / 2, sec.y + 30, lw, 26);
+      ctx.fillStyle = isAct ? '#FFD166' : (sec.layer === 1 ? '#2EE6D6' : '#DCE6F2');
+      ctx.font = 'bold 9.2px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(lbl, sec.x, sec.y + 40);
+      ctx.fillStyle = 'rgba(255,209,102,0.85)'; ctx.font = '8.2px sans-serif';
+      ctx.fillText(sub, sec.x, sec.y + 51);
+      ctx.restore();
+    }
+
+    // Deployed Squad Sector Facing Cones & Chess Badges (NO line-drawing!)
+    for (const sq of blueSqs) {
+      const ord = sq.order;
+      const tac = DATA_SCHEMA.tactics[sq.tactic];
+      const col = sq.goCode ? '#3DD68C' : tac.color;
+      const isSel = allSquadsMode || sq.id === selectedSquadId;
+      const facing = ord.facing ?? 0;
+      const coneR = sq.tactic === 'HOLD' ? 92 : 76;
+      const span = sq.tactic === 'HOLD' ? 0.56 : 0.42;
+      if (isSel) {
+        const leadU = sq.units.find((u) => u.status === 'ALIVE');
+        if (leadU && dist(leadU.x, leadU.y, ord.x, ord.y) > 28) {
+          ctx.save();
+          ctx.strokeStyle = allSquadsMode ? 'rgba(46,230,214,0.65)' : 'rgba(255,209,102,0.62)';
+          ctx.lineWidth = 1.6; ctx.setLineDash([5, 5]);
+          ctx.beginPath(); ctx.moveTo(leadU.x, leadU.y); ctx.lineTo(ord.x, ord.y); ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(ord.x, ord.y);
+      ctx.arc(ord.x, ord.y, coneR, facing - span, facing + span);
+      ctx.closePath();
+      ctx.fillStyle = col + (state.paused || isSel ? '28' : '14');
+      ctx.fill();
+      ctx.strokeStyle = col + (state.paused || isSel ? 'AA' : '44');
+      ctx.lineWidth = isSel ? 1.8 : 1;
+      ctx.stroke();
+
+      // Subtle marching indicator only while moving to pad
+      const alive = sq.units.filter((u) => u.status === 'ALIVE');
+      if (alive.length > 0) {
+        const cx = alive.reduce((s, u) => s + u.x, 0) / alive.length;
+        const cy = alive.reduce((s, u) => s + u.y, 0) / alive.length;
+        if (dist(cx, cy, ord.x, ord.y) > 40) {
+          ctx.strokeStyle = col + '55'; ctx.lineWidth = 1.4; ctx.setLineDash([4, 6]);
+          ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(ord.x, ord.y); ctx.stroke(); ctx.setLineDash([]);
+        }
+      }
+
+      // Seated Chess Badge
+      const stack = blueSqs.filter((s) => s.id < sq.id && dist(s.order.x, s.order.y, ord.x, ord.y) < 42).length;
+      const bx = ord.x, by = ord.y - 36 - stack * 17;
+      const tag = `${sq.id + 1} ${sq.callsign.split('-')[0]}·${sq.goCode ? (sq.waitingGo ? 'READY[A]' : 'A待命') : tac.label.slice(0, 2)}`;
+      const pw = tag.length * 7.6 + 12;
+      ctx.fillStyle = isSel ? '#182A3F' : 'rgba(13,18,25,0.9)';
+      ctx.fillRect(bx - pw / 2, by - 8, pw, 16);
+      ctx.strokeStyle = col; ctx.lineWidth = isSel ? 1.8 : 1.1; ctx.strokeRect(bx - pw / 2, by - 8, pw, 16);
+      ctx.fillStyle = '#FFF'; ctx.font = 'bold 9.2px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(tag, bx, by + 3);
+      ctx.restore();
+    }
+
+    // Units
+    for (const sq of state.squads) {
+      for (const u of sq.units) {
+        if (u.status === 'DEAD') continue;
+        if (sq.team === 'RED' && !isVisibleToTeam(state, u, 'BLUE')) {
+          if (u.lastSeenT > 0 && state.time - u.lastSeenT < 5.5) {
+            ctx.fillStyle = 'rgba(255,77,46,0.32)'; ctx.beginPath(); ctx.arc(u.lastSeenX, u.lastSeenY, 6, 0, Math.PI * 2); ctx.fill();
+          }
+          continue;
+        }
+        const isSel = allSquadsMode || sq.id === selectedSquadId;
+        ctx.save(); ctx.translate(u.x, u.y);
+        if (u.status === 'DOWNED') {
+          ctx.fillStyle = '#FFD166'; ctx.beginPath(); ctx.arc(0, 0, 8, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#111'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('+', 0, 3.5);
+        } else if (u.isTank) {
+          // Ground contact shadow
+          ctx.fillStyle = 'rgba(0,0,0,0.34)'; ctx.fillRect(-20, -10, 46, 30);
+          ctx.save(); ctx.rotate(u.angle);
+          // Dual treads
+          ctx.fillStyle = '#1A1E24'; ctx.fillRect(-23, -16, 46, 6); ctx.fillRect(-23, 10, 46, 6);
+          // Sloped armored hull
+          ctx.fillStyle = sq.team === 'BLUE' ? '#245FA8' : '#B8341E'; ctx.fillRect(-20, -12, 41, 24);
+          ctx.strokeStyle = isSel ? '#FFD166' : '#11161D'; ctx.lineWidth = isSel ? 2.2 : 1.4; ctx.strokeRect(-20, -12, 41, 24);
+          // Reactive front armor chevron
+          ctx.fillStyle = '#FFD166'; ctx.fillRect(17, -11, 4, 22);
+          ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(-14, -9, 26, 6);
+          ctx.restore();
+          // Turret + long AP cannon
+          ctx.save(); ctx.rotate(u.turretAngle);
+          ctx.fillStyle = sq.team === 'BLUE' ? '#2D8EFF' : '#FF4D2E';
+          ctx.beginPath(); ctx.roundRect(-10, -8, 19, 16, 4); ctx.fill();
+          ctx.strokeStyle = '#11161D'; ctx.lineWidth = 1.2; ctx.stroke();
+          ctx.fillStyle = '#1E242D'; ctx.fillRect(7, -2.5, 24, 5);
+          ctx.fillStyle = '#38414E'; ctx.fillRect(26, -3.2, 5, 6.4);
+          ctx.restore();
+          ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(-20, -25, 40, 4);
+          ctx.fillStyle = sq.team === 'BLUE' ? '#3DD68C' : '#FF4D2E'; ctx.fillRect(-20, -25, 40 * (u.hp / u.maxHp), 4);
+        } else {
+          // Ground contact shadow + tactical armored infantry silhouette
+          const rad = u.layer === 1 ? 8.5 : 7.5;
+          ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.beginPath(); ctx.ellipse(2, 3.5, rad, rad * 0.78, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.save(); ctx.rotate(u.angle);
+          // Shoulders / gear vest
+          ctx.fillStyle = sq.team === 'BLUE' ? (isSel ? '#3E99FF' : '#2473CC') : '#D43F24';
+          ctx.beginPath(); ctx.ellipse(-1, 0, rad * 0.8, rad * 1.05, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = isSel ? '#FFD166' : '#11161D'; ctx.lineWidth = isSel ? 1.8 : 1.1; ctx.stroke();
+          // Role-distinct weapon barrel
+          const wLen = u.role === 'RECON' ? 18 : (u.role === 'ENGINEER' ? 15 : 13);
+          ctx.strokeStyle = u.role === 'ENGINEER' ? '#FFD166' : '#161C24';
+          ctx.lineWidth = u.role === 'ENGINEER' ? 3 : 2;
+          ctx.beginPath(); ctx.moveTo(2, 2.5); ctx.lineTo(wLen, 2.5); ctx.stroke();
+          // Helmet dome
+          ctx.fillStyle = sq.team === 'BLUE' ? '#58AEFF' : '#FF664B';
+          ctx.beginPath(); ctx.arc(0, 0, rad * 0.62, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+          ctx.fillStyle = '#FFF'; ctx.font = 'bold 7.2px sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText(DATA_SCHEMA.classes[u.role].short, 0, 2.5);
+          if (u.hp < u.maxHp) {
+            ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(-8, -15, 16, 3);
+            ctx.fillStyle = '#3DD68C'; ctx.fillRect(-8, -15, 16 * (u.hp / u.maxHp), 3);
+          }
+        }
+        ctx.restore();
+
+        if (u.bubble && u.bubbleTimer > 0) {
+          const bw = u.bubble.length * 10 + 10;
+          ctx.fillStyle = 'rgba(13,18,25,0.88)'; ctx.fillRect(u.x - bw / 2, u.y - (u.isTank ? 40 : 28), bw, 15);
+          ctx.fillStyle = u.bubble.includes('无法') || u.bubble.includes('破防') ? '#FFD166' : '#EEF2F6';
+          ctx.font = 'bold 9.2px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(u.bubble, u.x, u.y - (u.isTank ? 29 : 17));
+        }
+        if (showDebugLabels) {
+          ctx.fillStyle = '#3DD68C'; ctx.font = '8.5px monospace'; ctx.textAlign = 'center'; ctx.fillText(u.reason, u.x, u.y + 18);
+        }
+      }
+    }
+
+    // VFX: Tracers, Smokes, Explosions, Missiles
+    for (const tr of state.tracers) {
+      ctx.strokeStyle = tr.color; ctx.lineWidth = tr.w;
+      ctx.beginPath(); ctx.moveTo(tr.x1, tr.y1); ctx.lineTo(tr.x2, tr.y2); ctx.stroke();
+    }
+    for (const sm of state.smokes) {
+      const a = clamp(sm.ttl / 3, 0, 0.78);
+      ctx.fillStyle = `rgba(230,235,240,${a})`; ctx.beginPath(); ctx.arc(sm.x, sm.y, sm.r, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const ex of state.explosions) {
+      const p = 1 - ex.ttl / ex.maxTtl;
+      ctx.strokeStyle = `rgba(255,220,140,${(1 - p) * 0.7})`; ctx.lineWidth = 2.5 * (1 - p);
+      ctx.beginPath(); ctx.arc(ex.x, ex.y, ex.r * (0.5 + p * 0.85), 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = `rgba(255,135,20,${(1 - p) * 0.82})`;
+      ctx.beginPath(); ctx.arc(ex.x, ex.y, ex.r * (0.35 + p * 0.55), 0, Math.PI * 2); ctx.fill();
+    }
+    // Subtle drifting desert dust motes (atmospheric polish)
+    const nowT = performance.now() * 0.015;
+    ctx.fillStyle = 'rgba(255,244,215,0.14)';
+    for (let i = 0; i < 16; i++) {
+      const dx = (i * 97 + nowT * (1.2 + (i % 3) * 0.5)) % W;
+      const dy = (i * 53 + Math.sin(nowT * 0.05 + i) * 14 + H) % H;
+      ctx.beginPath(); ctx.arc(dx, dy, 1.5 + (i % 2), 0, Math.PI * 2); ctx.fill();
+    }
+    for (const fl of state.flashes) {
+      ctx.fillStyle = fl.color;
+      ctx.globalAlpha = clamp(fl.ttl / 0.1, 0, 1);
+      ctx.beginPath(); ctx.arc(fl.x, fl.y, fl.r, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    for (const m of state.missiles) {
+      ctx.strokeStyle = '#FF4D2E'; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,77,46,0.16)'; ctx.beginPath(); ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#FF7F68'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(`制导 ${m.ttl.toFixed(1)}s`, m.x, m.y + 4);
+    }
+    for (const pop of state.popups) {
+      ctx.globalAlpha = clamp(pop.ttl, 0, 1);
+      ctx.fillStyle = pop.color; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
+      ctx.strokeStyle = 'rgba(0,0,0,0.82)'; ctx.lineWidth = 3.5;
+      ctx.strokeText(pop.text, pop.x, pop.y);
+      ctx.fillText(pop.text, pop.x, pop.y);
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.restore();
+    if (state.goFlash > 0) {
+      ctx.fillStyle = `rgba(61,214,140,${state.goFlash * 0.22})`;
+      ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+    }
+  }
+
+  // Synergy Hint Calculator (helps players discover class × sector × tactic chemistry!)
+  function computeSynergyText(sq, slot) {
+    if (!slot || !sq) return '';
+    if (sq.type === 'TANK') {
+      if (slot.layer === 1) return '⚠ 坦克无法登高地，将自动落位地面阵地';
+      return '✓ 坦克占点权重×2，正面重甲自动锁定威胁';
+    }
+    const secDef = slot.sectorId ? DATA_SCHEMA.map.sectors.find((x) => x.id === slot.sectorId) : null;
+    const roles = sq.units.map((u) => u.role);
+    if (secDef && roles.includes(secDef.preferRole) && sq.tactic === secDef.preferTactic) {
+      return `★ 完美契合 [${secDef.label}]：推荐「${DATA_SCHEMA.tactics[secDef.preferTactic].label}·${DATA_SCHEMA.classes[secDef.preferRole].label}」`;
+    }
+    const hasEng = roles.includes('ENGINEER'), hasRec = roles.includes('RECON'), hasSup = roles.includes('SUPPORT');
+    if (slot.layer === 1 && sq.tactic === 'HOLD') return '★ 协同生效：高地射程+15%，稳守提供全队掩护增伤';
+    if (slot.sectorId === 'TUN_W' && sq.tactic === 'STEALTH') return '★ 协同生效：地道潜行免疫导弹，直插敌后盲区';
+    if (slot.sectorId && (slot.sectorId.startsWith('FLANK_') || slot.sectorId === 'TUN_E') && hasEng) return '★ 协同生效：工程侧翼抓敌坦侧/后甲（1.55x~2.35x）';
+    if ((slot.sectorId === 'TUN_E' || slot.layer === 1) && hasRec) return '★ 协同生效：侦察在安全区自动部署前线重生信标';
+    if (slot.sectorId === 'OBJ_A' && hasSup) return '★ 协同生效：医生在据点内拉烟快救维持占点线';
+    return '提示：可尝试「高地+稳守」「地道+渗透」「侧翼+工程」';
+  }
+
+  function openDeployPreview(snapped, clientX, clientY) {
+    const seated = state.squads.find((s) => s.team === 'BLUE' && dist(s.order.x, s.order.y, snapped.x, snapped.y) < 36);
+    const sqId = seated ? seated.id : selectedSquadId;
+    const sq = state.squads.find((s) => s.id === sqId) || state.squads.find((s) => s.team === 'BLUE');
+    activeSlot = { ...snapped, screenX: clientX, screenY: clientY };
+    deployDraft = {
+      sqId: sq.id,
+      tactic: sq.tactic,
+      facing: sq.order.facing ?? 0,
+      goCode: !!sq.goCode,
+    };
+    sfx('hit'); renderDeployPopover(); renderHUD();
+  }
+
+  function renderDeployPopover() {
+    const pop = document.getElementById('deploy-popover');
+    if (!activeSlot || !state || state.phase === 'END') { deployDraft = null; pop.classList.add('hidden'); return; }
+    const blue = state.squads.filter((s) => s.team === 'BLUE');
+    if (!deployDraft) {
+      const sq0 = blue.find((s) => s.id === selectedSquadId) || blue[0];
+      deployDraft = { sqId: sq0.id, tactic: sq0.tactic, facing: sq0.order.facing ?? 0, goCode: !!sq0.goCode };
+    }
+    const sq = blue.find((s) => s.id === deployDraft.sqId) || blue[0];
+    const curFacing = deployDraft.facing;
+    const draftSq = { ...sq, tactic: deployDraft.tactic };
+
+    pop.innerHTML = `
+      <div class="dp-head">
+        <span class="dp-title">📍 ${activeSlot.label} <span style="font-size:9px;color:#FFD166;font-weight:700;">[预览]</span></span>
+        <span class="dp-chip">${activeSlot.tag || (activeSlot.layer === 1 ? '+1高地' : '地面')}</span>
+        <button class="dp-close" id="dp-close" title="取消不修改 (Esc)">×</button>
+      </div>
+      <div class="dp-desc">${activeSlot.desc || ''}</div>
+      <div class="dp-lbl">1. 选择小队（点确认后生效）</div>
+      <div class="dp-grid5">
+        ${blue.map((b, i) => `<button class="dp-btn ${b.id === deployDraft.sqId ? 'active' : ''}" data-dp-sq="${b.id}">${i + 1}${b.type === 'TANK' ? '坦' : '队'}</button>`).join('')}
+      </div>
+      <div class="dp-lbl">2. 预览阵地战术（${sq.callsign}）</div>
+      <div class="dp-grid2">
+        ${Object.keys(DATA_SCHEMA.tactics).map((tk) => `<button class="dp-btn t-${tk} ${deployDraft.tactic === tk ? 'active' : ''}" data-dp-tac="${tk}">${DATA_SCHEMA.tactics[tk].label}</button>`).join('')}
+      </div>
+      <div class="dp-synergy">${computeSynergyText(draftSq, activeSlot)}</div>
+      <div class="dp-row">
+        ${FACING_DIRS.map((d) => {
+          const diff = Math.abs(Math.atan2(Math.sin(curFacing - d.rad), Math.cos(curFacing - d.rad)));
+          return `<button class="dp-dir ${diff < 0.55 ? 'active' : ''}" data-dp-dir="${d.rad}">${d.label}</button>`;
+        }).join('')}
+        <button class="dp-go ${deployDraft.goCode ? 'active' : ''}" id="dp-go">${deployDraft.goCode ? '✓ 已挂[A]' : '挂[A]同步'}</button>
+      </div>
+      <div class="dp-foot">
+        <button class="btn" id="dp-clear" style="color:#FF8A75;border-color:rgba(255,77,46,0.4);font-size:10px;padding:3px 8px;">原地待命</button>
+        <button class="btn" id="dp-cancel" style="font-size:10px;padding:3px 8px;">取消</button>
+        <button class="btn primary" id="dp-done" style="font-size:10px;padding:3px 10px;">确定布防</button>
+      </div>`;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    pop.style.left = clamp(activeSlot.screenX + 18, 10, Math.max(10, vw - 280)) + 'px';
+    pop.style.top = clamp(activeSlot.screenY - 95, 56, Math.max(56, vh - 330)) + 'px';
+    pop.classList.remove('hidden');
+  }
+
+  function renderHUD() {
+    if (!state) return;
+    const tot = Math.max(1, state.blueTickets + state.redTickets);
+    document.getElementById('lbl-blue').textContent = `我方 ${Math.ceil(state.blueTickets)}`;
+    document.getElementById('lbl-red').textContent = `敌方 ${Math.ceil(state.redTickets)}`;
+    document.getElementById('bar-blue').style.width = `${(state.blueTickets / tot) * 100}%`;
+    document.getElementById('bar-red').style.width = `${(state.redTickets / tot) * 100}%`;
+    const mm = String(Math.floor(state.time / 60)).padStart(2, '0');
+    const ss = String(Math.floor(state.time % 60)).padStart(2, '0');
+    document.getElementById('lbl-time').textContent = `${mm}:${ss}`;
+    const ownEl = document.getElementById('obj-owner');
+    const pTxt = state.posture === 'DEFEND' ? '守势' : (state.posture === 'ATTACK' ? '攻势' : '拉锯');
+    const pCol = state.posture === 'DEFEND' ? '#3DD68C' : (state.posture === 'ATTACK' ? '#FFD166' : '#93A0B0');
+    ownEl.innerHTML = (state.objStates || []).map((os) => {
+      const col = os.owner === 'BLUE' ? '#2D8EFF' : (os.owner === 'RED' ? '#FF4D2E' : '#FFD166');
+      return `<span style="display:inline-block;padding:0 4px;margin-right:2px;font-weight:900;font-size:10px;border:1px solid ${col};color:${col};background:rgba(11,15,21,0.8);">${os.key}</span>`;
+    }).join('') + `<span style="margin-left:3px;font-size:9.5px;font-weight:800;color:${pCol};">${pTxt}</span>`;
+
+    const isFrozen = state.paused && state.phase !== 'END';
+    document.getElementById('phase-frame').classList.toggle('planning', isFrozen);
+    const badge = document.getElementById('phase-badge');
+    badge.textContent = state.phase === 'END' ? '已结束' : ((allSquadsMode ? '[全队] ' : '') + (isFrozen ? '沙盘布阵' : '推演交战'));
+    badge.classList.toggle('live', !isFrozen && state.phase === 'PLAY');
+
+    const bp = document.getElementById('btn-phase');
+    bp.textContent = isFrozen ? '▶ 执行推演 Space' : '⏸ 暂停布阵 Space';
+    bp.classList.toggle('running', !isFrozen);
+    document.getElementById('btn-speed').textContent = `${state.speed}x`;
+    document.getElementById('btn-xray').classList.toggle('active', xray);
+
+    const toast = document.getElementById('radio-toast');
+    toast.textContent = alertText; toast.title = radioHistory.length ? radioHistory.map((r) => `${r.t.toFixed(0)}s ${r.text}`).join('\n') : '';
+    toast.classList.toggle('show', alertTimer > 0);
+    toast.classList.toggle('urgent', alertUrgent);
+
+    const blue = state.squads.filter((s) => s.team === 'BLUE');
+    const goAll = blue.filter((s) => s.goCode).length;
+    const goReady = blue.filter((s) => s.goCode && s.waitingGo).length;
+    const bGo = document.getElementById('btn-gocmd');
+    bGo.classList.toggle('ready', goAll > 0);
+    bGo.innerHTML = `G 总攻<span>${goReady}/${goAll} 就绪</span>`;
+    const bAuto = document.getElementById('btn-autogo');
+    bAuto.classList.toggle('active', state.autoGo);
+    bAuto.innerHTML = `自动 A<span>${state.autoGo ? '开' : '关'}</span>`;
+    const bSm = document.getElementById('btn-smoke');
+    bSm.disabled = state.smokeCd > 0; bSm.classList.toggle('active', activeTool === 'smoke');
+    bSm.innerHTML = `Q 烟雾<span>${state.smokeCd > 0 ? Math.ceil(state.smokeCd) + 's' : '就绪'}</span>`;
+    const bMi = document.getElementById('btn-missile');
+    bMi.disabled = state.missileCd > 0; bMi.classList.toggle('active', activeTool === 'missile');
+    bMi.innerHTML = `E 导弹<span>${state.missileCd > 0 ? Math.ceil(state.missileCd) + 's' : '就绪'}</span>`;
+
+    document.getElementById('squad-strip').innerHTML = blue.map((sq, i) => {
+      const tac = DATA_SCHEMA.tactics[sq.tactic];
+      const dots = sq.type === 'TANK'
+        ? `<span class="dot ${sq.units[0].status === 'DEAD' ? 'dead' : ''}">M1A4 4/4</span>`
+        : sq.units.map((u) => `<span class="dot ${u.status === 'DOWNED' ? 'downed' : (u.status === 'DEAD' ? 'dead' : '')}">${DATA_SCHEMA.classes[u.role].short}</span>`).join('');
+      const isSel = allSquadsMode || sq.id === selectedSquadId;
+      const aliveU = sq.units.filter((u) => u.status === 'ALIVE');
+      const lead = aliveU[0];
+      let stLbl = '阵亡';
+      if (lead) {
+        const rs = lead.reason || '';
+        if (sq.waitingGo) stLbl = '待同步';
+        else if (rs.includes('REVIV')) stLbl = '救援';
+        else if (rs.startsWith('MOVE_') || rs.startsWith('TO_ZIPLINE')) stLbl = '机动';
+        else if (rs.includes('ENGAGE') || rs.includes('FIRE')) stLbl = '交火';
+        else if (rs.includes('HOLD')) stLbl = '稳守';
+        else stLbl = '待命';
+      }
+      return `<div class="sq-card ${isSel ? 'selected' : ''}" data-sq="${sq.id}">
+        <div class="sq-head"><span><span class="sq-key">${i + 1}</span>${sq.callsign}</span><span class="sq-tag">${allSquadsMode ? '全队' : (sq.goCode ? (sq.waitingGo ? 'READY' : '[A]') : stLbl)}</span></div>
+        <div class="sq-meta">${sq.order.label} · ${tac.label.slice(0, 2)} · ${stLbl}</div>
+        <div class="sq-dots">${dots}</div>
+      </div>`;
+    }).join('');
+  }
+
+  function renderTechDrawer() {
+    const dr = document.getElementById('tech-drawer');
+    if (dr.classList.contains('hidden') || !state) return;
+    const sc = validateSchema(DATA_SCHEMA);
+    document.getElementById('td-schema').textContent = sc.ok ? 'Schema OK' : sc.errors.join(',');
+    document.getElementById('td-sec-cnt').textContent = DATA_SCHEMA.map.sectors.length;
+    document.getElementById('td-hash').textContent = computeStateHash(state);
+    document.getElementById('td-tick').textContent = `${state.tick} / ${state.time.toFixed(1)}s`;
+    document.getElementById('td-cmdlog').innerHTML = state.cmdLog.length ? state.cmdLog.slice(0, 8).join('<br>') : '等待沙盘指令...';
+  }
+
+  function renderLoadout() {
+    document.getElementById('loadout-grid').innerHTML = prepSquads.map((ps, si) => {
+      if (ps.type === 'TANK') {
+        return `<div class="lo-card"><div class="lo-title"><span>${si + 1}. ${ps.callsign}</span><span style="color:var(--gold);font-size:10.5px">满编载具</span></div>
+          <div style="font-size:10.5px;color:var(--muted);padding:8px 0">M1A4 主战坦克（4 乘员全内嵌，正面重甲自动锁敌）</div>
+          <div class="lo-warn" style="color:var(--green)">✓ 不可手动下车，零保姆操作</div></div>`;
+      }
+      const warns = [];
+      if (!ps.roles.includes('SUPPORT')) warns.push('0医生:弱救援');
+      if (!ps.roles.includes('ENGINEER')) warns.push('0工程:弱反甲');
+      if (!ps.roles.includes('RECON')) warns.push('0侦察:无信标');
+      return `<div class="lo-card"><div class="lo-title"><span>${si + 1}. ${ps.callsign}</span><span style="font-size:9.5px;color:var(--muted)">点击切换</span></div>
+        <div class="lo-slots">${ps.roles.map((r, ri) => `<button class="slot-btn cls-${r}" data-si="${si}" data-ri="${ri}">${DATA_SCHEMA.classes[r].label}</button>`).join('')}</div>
+        <div class="lo-warn">${warns.length ? '⚠ ' + warns.join(' · ') : '<span style="color:var(--green)">✓ 均衡编成</span>'}</div></div>`;
+    }).join('');
+  }
+
+  function showEndModal() {
+    const m1 = state.winner === 'BLUE';
+    const m2 = state.stats.tankSideHits >= 2;
+    const m3 = state.winner === 'BLUE' && state.time <= 95;
+    const starsHtml = `<span style="color:${m1?'#FFD166':'#475569'}">★</span><span style="color:${m2?'#FFD166':'#475569'}">★</span><span style="color:${m3?'#FFD166':'#475569'}">★</span>`;
+    document.getElementById('end-title').innerHTML = `${starsHtml} ${m1 ? `推演胜利 — ${DATA_SCHEMA.map.name}已夺控` : '战线失守 — 增援耗尽'}`;
+    const endReason = state.winner === 'BLUE' ? '敌方增援票耗尽' : (state.winner === 'RED' ? '我方增援票耗尽' : '时间结束');
+    document.getElementById('end-sub').innerHTML = `结果原因：${endReason} · 用时 ${state.time.toFixed(1)}s · 勋章：${m1?'✓':'○'}夺控 · ${m2?'✓':'○'}侧甲≥2 · ${m3?'✓':'○'}≤95s`;
+    const keyEvents = (state.timeline || []).slice(-3).map((ev) => `${ev.t.toFixed(0)}s ${ev.text}（票 ${ev.bt}:${ev.rt}）`);
+    const nextHint = m1
+      ? (m2 ? '可尝试切换另一张地图或缩短总攻时间冲击 3 星。' : '下次可派工程小队绕敌坦侧/后甲，达成 2 次以上破防勋章。')
+      : (state.stats.tankSideHits === 0 ? '建议下局用烟雾封主道后，将 1 支队切「隐蔽渗透」走地道争 C 点并绕敌坦侧翼。' : '建议下局优先保住 2/3 据点以维持削票优势，注意敌军转入【攻势】时的反扑。');
+    document.getElementById('end-highlight').innerHTML =
+      (keyEvents.length ? `<div style="font-size:11px;line-height:1.5;margin-bottom:4px;color:#DCE4EC;"><strong>关键节点：</strong>${keyEvents.join(' → ')}</div>` : '') +
+      `<div style="font-size:11px;color:#FFD166;"><strong>下局建议：</strong>${nextHint}</div>`;
+    document.getElementById('end-stats').innerHTML = `
+      <div class="stat-tile"><div class="k">累计击倒</div><div class="v">${state.stats.totalKills}</div></div>
+      <div class="stat-tile"><div class="k">拉烟/救援</div><div class="v" style="color:var(--green)">${state.stats.totalRevives}</div></div>
+      <div class="stat-tile"><div class="k">侧甲破防</div><div class="v" style="color:var(--gold)">${state.stats.tankSideHits}</div></div>
+      <div class="stat-tile"><div class="k">信标丢失</div><div class="v" style="color:var(--red)">${state.stats.beaconsLost}</div></div>`;
+    document.getElementById('end-repro').textContent = `v${DATA_SCHEMA.version} · Seed ${state.seed} · Hash ${computeStateHash(state)}`;
+    document.getElementById('modal-end').classList.remove('hidden');
+  }
+
+  // ===== Event Wiring =====
+  document.querySelectorAll('[data-preset]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const p = DATA_SCHEMA.presets[b.dataset.preset];
+      if (!p) return;
+      for (let i = 0; i < 4; i++) prepSquads[i].roles = [...p[i]];
+      const pdMap = {
+        balanced: '均衡标准 — 各队兼顾突击/救援/工程/侦察，容错最高（推荐首局使用）。',
+        antitank: '工程反甲流 — 强化工程破甲火力，专打敌方重坦侧/后甲爆发。',
+        tunnel: '地道奇袭流 — 强化侦察与工程，适合经地道抢占 C 点与插信标。',
+      };
+      const pd = document.getElementById('preset-desc');
+      if (pd) pd.textContent = '当前预设：' + (pdMap[b.dataset.preset] || b.dataset.preset);
+      sfx('hit'); renderLoadout();
+    });
+  });
+  document.getElementById('loadout-grid').addEventListener('click', (e) => {
+    const btn = e.target.closest('.slot-btn'); if (!btn) return;
+    const si = +btn.dataset.si, ri = +btn.dataset.ri;
+    prepSquads[si].roles[ri] = CLASS_KEYS[(CLASS_KEYS.indexOf(prepSquads[si].roles[ri]) + 1) % CLASS_KEYS.length];
+    sfx('hit'); renderLoadout();
+  });
+  document.getElementById('btn-start').addEventListener('click', () => {
+    ensureAudio();
+    const seed = parseInt(document.getElementById('inp-seed').value, 10) || 2035;
+    document.getElementById('modal-prep').classList.add('hidden');
+    const wr = document.getElementById('welcome-ribbon'); if (wr) wr.style.display = 'flex';
+    startMatch(seed);
+  });
+  document.getElementById('btn-quick-go').addEventListener('click', () => {
+    ensureAudio();
+    const wr = document.getElementById('welcome-ribbon'); if (wr) wr.style.display = 'none';
+    if (state && state.paused) dispatch({ type: 'TOGGLE_PAUSE' });
+  });
+  document.getElementById('btn-open-loadout').addEventListener('click', () => {
+    document.getElementById('modal-prep').classList.remove('hidden');
+    renderLoadout();
+  });
+  document.getElementById('btn-replay').addEventListener('click', () => {
+    document.getElementById('modal-end').classList.add('hidden');
+    document.getElementById('modal-prep').classList.remove('hidden');
+    renderLoadout();
+  });
+  document.getElementById('btn-reset').addEventListener('click', () => {
+    document.getElementById('modal-end').classList.add('hidden');
+    document.getElementById('modal-prep').classList.remove('hidden');
+    renderLoadout();
+  });
+  document.getElementById('btn-phase').addEventListener('click', () => {
+    if (!state) return;
+    dispatch({ type: 'TOGGLE_PAUSE' });
+    if (!state.paused) { activeSlot = null; renderDeployPopover(); const wr = document.getElementById('welcome-ribbon'); if (wr) wr.style.display = 'none'; }
+  });
+  document.getElementById('btn-speed').addEventListener('click', () => {
+    if (state) dispatch({ type: 'SET_SPEED', speed: state.speed === 1 ? 2 : 1 });
+  });
+  document.getElementById('btn-map').addEventListener('click', () => { switchMap(currentMapId === 'slice_01_fault_ridge' ? 'slice_02_siege_alley' : 'slice_01_fault_ridge'); });
+  document.getElementById('btn-xray').addEventListener('click', () => { xray = !xray; renderHUD(); });
+  document.getElementById('btn-tech').addEventListener('click', () => {
+    document.getElementById('tech-drawer').classList.toggle('hidden'); renderTechDrawer();
+  });
+  document.getElementById('btn-dbg-lbl').addEventListener('click', () => { showDebugLabels = !showDebugLabels; });
+  document.getElementById('btn-reseed').addEventListener('click', () => {
+    const seed = parseInt(document.getElementById('inp-seed').value, 10) || 2035;
+    startMatch(seed);
+  });
+  document.getElementById('btn-headless').addEventListener('click', () => {
+    const seed = parseInt(document.getElementById('inp-seed').value, 10) || 2035;
+    const plan = state ? state.squads.filter((s) => s.team === 'BLUE').map((s) => ({
+      sectorId: s.order.sectorId || 'STAGE_W', tactic: s.tactic, facing: s.order.facing ?? 0, goCode: s.goCode,
+    })) : defaultPlan;
+    const r = runHeadlessCheck(seed, prepSquads, plan, 60);
+    document.getElementById('td-selftest').innerHTML =
+      `<span style="color:${r.hasNaN ? 'var(--red)' : 'var(--green)'};font-weight:700;">${r.hasNaN ? '✗ NaN 异常' : '✓ 通过'}</span> · ${r.ticks} ticks (${r.time}s)<br>` +
+      `Hash: <code>${r.hash}</code> · 击倒 ${r.kills} · 救 ${r.revives} · 破甲 ${r.tankHits}<br>` +
+      `票数 ${r.blueT}:${r.redT} · A点 ${r.owner}`;
+    sfx('hit');
+  });
+  document.getElementById('btn-shake').addEventListener('click', () => {
+    reduceMotion = !reduceMotion;
+    const b = document.getElementById('btn-shake');
+    b.classList.toggle('active', reduceMotion);
+    b.textContent = reduceMotion ? '稳' : '震';
+    alertText = reduceMotion ? '已开启减少闪震（稳定镜头）' : '已恢复战斗微震屏反馈'; alertTimer = 1.6; alertUrgent = false;
+  });
+  document.getElementById('btn-mute').addEventListener('click', (e) => {
+    muted = !muted; e.target.textContent = muted ? '🔇' : '🔊';
+  });
+  document.getElementById('btn-gocmd').addEventListener('click', () => dispatch({ type: 'TRIGGER_GO' }));
+  document.getElementById('btn-autogo').addEventListener('click', () => dispatch({ type: 'TOGGLE_AUTOGO' }));
+  document.getElementById('btn-smoke').addEventListener('click', () => {
+    activeTool = activeTool === 'smoke' ? null : 'smoke';
+    if (activeTool === 'smoke') { alertText = '烟雾提示：投在敌坦与我方之间封炮线，别直接烟在己方主坦脸上'; alertTimer = 2.6; alertUrgent = false; }
+    renderHUD();
+  });
+  document.getElementById('btn-missile').addEventListener('click', () => { activeTool = activeTool === 'missile' ? null : 'missile'; renderHUD(); });
+
+  document.getElementById('squad-strip').addEventListener('click', (e) => {
+    const card = e.target.closest('[data-sq]'); if (!card) return;
+    allSquadsMode = false;
+    selectedSquadId = +card.dataset.sq; sfx('hit'); renderDeployPopover(); renderHUD();
+  });
+  document.getElementById('deploy-popover').addEventListener('click', (e) => {
+    e.stopPropagation(); if (!activeSlot || !state) return;
+    if (e.target.closest('#dp-close') || e.target.closest('#dp-cancel')) {
+      deployDraft = null; activeSlot = null; renderDeployPopover(); renderHUD(); return;
+    }
+    if (e.target.closest('#dp-done')) {
+      if (deployDraft) {
+        const d = deployDraft;
+        const sq = state.squads.find((s) => s.id === d.sqId);
+        selectedSquadId = d.sqId;
+        allSquadsMode = false;
+        dispatch({ type: 'ASSIGN_SECTOR', sqId: d.sqId, x: activeSlot.x, y: activeSlot.y });
+        dispatch({ type: 'SET_TACTIC', sqId: d.sqId, tactic: d.tactic });
+        dispatch({ type: 'SET_FACING', sqId: d.sqId, facing: d.facing });
+        if (sq && !!sq.goCode !== d.goCode) dispatch({ type: 'TOGGLE_GO', sqId: d.sqId });
+      }
+      deployDraft = null; activeSlot = null; renderDeployPopover(); renderHUD(); return;
+    }
+    const sqB = e.target.closest('[data-dp-sq]');
+    if (sqB && deployDraft) {
+      const nextId = +sqB.dataset.dpSq;
+      const nextSq = state.squads.find((s) => s.id === nextId);
+      if (nextSq) { deployDraft = { sqId: nextId, tactic: nextSq.tactic, facing: nextSq.order.facing ?? 0, goCode: !!nextSq.goCode }; }
+      sfx('hit'); renderDeployPopover(); return;
+    }
+    const tacB = e.target.closest('[data-dp-tac]');
+    if (tacB && deployDraft) { deployDraft.tactic = tacB.dataset.dpTac; sfx('hit'); renderDeployPopover(); return; }
+    const dirB = e.target.closest('[data-dp-dir]');
+    if (dirB && deployDraft) { deployDraft.facing = +dirB.dataset.dpDir; sfx('hit'); renderDeployPopover(); return; }
+    if (e.target.closest('#dp-go') && deployDraft) { deployDraft.goCode = !deployDraft.goCode; sfx('hit'); renderDeployPopover(); return; }
+    if (e.target.closest('#dp-clear') && deployDraft) {
+      dispatch({ type: 'CLEAR_SECTOR', sqId: deployDraft.sqId });
+      deployDraft = null; activeSlot = null; renderDeployPopover(); renderHUD();
+    }
+  });
+
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return; // Right-drag reserved for camera pan / RTS move!
+    if (!state || state.phase === 'END') return;
+    ensureAudio();
+    const p = screenToWorld(e.clientX, e.clientY);
+    if (activeTool === 'smoke') { dispatch({ type: 'CALL_SMOKE', x: p.x, y: p.y }); activeTool = null; return; }
+    if (activeTool === 'missile') { dispatch({ type: 'CALL_MISSILE', x: p.x, y: p.y }); activeTool = null; return; }
+    const snapped = snapSector(p.x, p.y);
+    if (!snapped.sectorId && !e.shiftKey) {
+      deployDraft = null; activeSlot = null; renderDeployPopover();
+      return;
+    }
+    openDeployPreview(snapped, e.clientX, e.clientY);
+  });
+  canvas.addEventListener('pointermove', (e) => { hoverWorld = screenToWorld(e.clientX, e.clientY); });
+
+  window.addEventListener('keydown', (e) => {
+    if (!state || !document.getElementById('modal-prep').classList.contains('hidden')) return;
+    if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+    const k = e.key.toLowerCase();
+    if (k === ' ') { e.preventDefault(); dispatch({ type: 'TOGGLE_PAUSE' }); if (!state.paused) { activeSlot = null; renderDeployPopover(); } }
+    else if (k === 'escape') { deployDraft = null; activeSlot = null; activeTool = null; allSquadsMode = false; renderDeployPopover(); renderHUD(); }
+    else if (k === 'tab') { e.preventDefault(); xray = !xray; renderHUD(); }
+    else if (k === 'f2') { e.preventDefault(); document.getElementById('tech-drawer').classList.toggle('hidden'); renderTechDrawer(); }
+    else if (k === 'g') { dispatch({ type: 'TRIGGER_GO' }); }
+    else if (k === 'q' && state.smokeCd <= 0) { activeTool = activeTool === 'smoke' ? null : 'smoke'; renderHUD(); }
+    else if (k === 'e' && state.missileCd <= 0) { activeTool = activeTool === 'missile' ? null : 'missile'; renderHUD(); }
+    else if (['1','2','3','4','5'].includes(k)) { allSquadsMode = false; selectedSquadId = +k - 1; sfx('hit'); renderDeployPopover(); renderHUD(); }
+    else if (k === '0') { allSquadsMode = !allSquadsMode; sfx('hit'); alertText = allSquadsMode ? '✓ 全队联动 [0]：右键单击下达协同推进' : '已切回单队指令'; alertTimer = 1.6; alertUrgent = false; renderHUD(); }
+  });
+
+  // =========================================================================
+  // LAYER 4B: Optional Three.js 3D Scene + 2.5D Standee View Adapter
+  // Zero edits to SimCore — hot-swappable with 2D Canvas via [V] or [3D] btn
+  // =========================================================================
+  let view3D = false;
+  let t3 = null;
+  const spriteTexCache = {};
+
+  function getStandeeTexture(team, role, downed) {
+    const key = `${team}_${role}_${downed ? 'D' : 'A'}`;
+    if (spriteTexCache[key]) return spriteTexCache[key];
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 96;
+    const g = c.getContext('2d');
+    const isBlue = team === 'BLUE';
+    const bodyCol = downed ? '#6B7280' : (isBlue ? '#1F6FD9' : '#D9492C');
+    const rimCol = downed ? '#FFD166' : (isBlue ? '#7CC4FF' : '#FF9E80');
+    const gearCol = isBlue ? '#1E293B' : '#332018';
+
+    // Grounded contact shadow ellipse
+    g.fillStyle = 'rgba(0,0,0,0.45)';
+    g.beginPath(); g.ellipse(32, 86, 18, 6, 0, 0, Math.PI * 2); g.fill();
+
+    // Boots & tactical legs
+    g.fillStyle = '#181C22';
+    g.fillRect(22, 62, 7, 23);
+    g.fillRect(35, 62, 7, 23);
+
+    // Plate carrier torso (2.5D crisp cutout)
+    g.fillStyle = bodyCol;
+    g.strokeStyle = rimCol; g.lineWidth = 2.5;
+    g.beginPath(); g.roundRect(17, 32, 30, 32, 6); g.fill(); g.stroke();
+    g.fillStyle = gearCol;
+    g.fillRect(21, 38, 22, 16);
+
+    // Rifle silhouette
+    g.fillStyle = '#14181E';
+    g.fillRect(10, 46, 44, 5);
+    g.fillRect(42, 43, 14, 3);
+
+    // Helmet & visor
+    g.fillStyle = isBlue ? '#2A3441' : '#3F2B22';
+    g.beginPath(); g.arc(32, 22, 12, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = rimCol; g.lineWidth = 2; g.stroke();
+    g.fillStyle = isBlue ? '#67E8F9' : '#FDBA74';
+    g.fillRect(25, 19, 14, 5);
+
+    // Role chevron/dot on chest
+    const rCol = role === 'ENGINEER' ? '#FFD166' : (role === 'SUPPORT' ? '#3DD68C' : (role === 'RECON' ? '#2EE6D6' : '#E2E8F0'));
+    g.fillStyle = rCol;
+    g.beginPath(); g.arc(32, 45, 4.5, 0, Math.PI * 2); g.fill();
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.needsUpdate = true;
+    spriteTexCache[key] = tex;
+    return tex;
+  }
+
+  function wxTo3D(wx) { return (wx - W / 2) * 0.05; }
+  function wyTo3D(wy) { return (wy - H / 2) * 0.05; }
+  function d3ToWorld(x3, z3) { return { x: x3 / 0.05 + W / 2, y: z3 / 0.05 + H / 2 }; }
+
+  function init3D() {
+    if (t3 || typeof THREE === 'undefined') return !!t3;
+    const cv3 = document.getElementById('game3d');
+    const renderer = new THREE.WebGLRenderer({ canvas: cv3, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#0E1318');
+    scene.fog = new THREE.Fog('#0E1318', 58, 120);
+
+    // Landscape 16:9 tactical diorama camera (~56 deg pitch)
+    const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 1, 200);
+    camera.position.set(0, 39, 32);
+    camera.lookAt(0, 0, 2);
+
+    // DK2 crisp directional sun + cool hemisphere fill
+    const hemi = new THREE.HemisphereLight(0xdbe8f5, 0x3b352c, 0.72);
+    scene.add(hemi);
+    const sun = new THREE.DirectionalLight(0xfff1d6, 1.15);
+    sun.position.set(-24, 42, -18);
+    sun.castShadow = true;
+    sun.shadow.mapSize.width = 2048; sun.shadow.mapSize.height = 2048;
+    sun.shadow.camera.left = -36; sun.shadow.camera.right = 36;
+    sun.shadow.camera.top = 24; sun.shadow.camera.bottom = -24;
+    sun.shadow.bias = -0.0005;
+    scene.add(sun);
+
+    const staticGroup = new THREE.Group();
+    const dynGroup = new THREE.Group();
+    scene.add(staticGroup);
+    scene.add(dynGroup);
+
+    const groundTex = new THREE.CanvasTexture(bgCanvas);
+    const groundMat = new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.92, metalness: 0.04 });
+    const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.05, H * 0.05), groundMat);
+    groundMesh.rotation.x = -Math.PI / 2;
+    groundMesh.receiveShadow = true;
+    scene.add(groundMesh);
+
+    // Sandtable wooden/gunmetal plinth rim
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(W * 0.05 + 1.4, 1.6, H * 0.05 + 1.4), new THREE.MeshStandardMaterial({ color: 0x1b2128, roughness: 0.75 }));
+    rim.position.y = -0.85;
+    rim.receiveShadow = true;
+    scene.add(rim);
+
+    const selRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.95, 1.18, 24),
+      new THREE.MeshBasicMaterial({ color: 0xffd166, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+    );
+    selRing.rotation.x = -Math.PI / 2;
+    selRing.visible = false;
+    scene.add(selRing);
+
+    // Selected squad facing cone (FOV sector projected on 3D ground)
+    const fovCone = new THREE.Mesh(
+      new THREE.CircleGeometry(4.2, 20, -0.62, 1.24),
+      new THREE.MeshBasicMaterial({ color: 0x2d8eff, side: THREE.DoubleSide, transparent: true, opacity: 0.16 })
+    );
+    fovCone.rotation.x = -Math.PI / 2;
+    fovCone.visible = false;
+    scene.add(fovCone);
+
+    // Enemy tank side/rear armor weak-spot arc (220 deg amber arc teaches flanking visually!)
+    const weakArc = new THREE.Mesh(
+      new THREE.RingGeometry(1.55, 1.88, 24, 1, Math.PI * 0.38, Math.PI * 1.24),
+      new THREE.MeshBasicMaterial({ color: 0xffb703, side: THREE.DoubleSide, transparent: true, opacity: 0.68 })
+    );
+    weakArc.rotation.x = -Math.PI / 2;
+    weakArc.visible = false;
+    scene.add(weakArc);
+
+    t3 = {
+      cv3, renderer, scene, camera, staticGroup, dynGroup, groundTex, selRing, fovCone, weakArc,
+      hgMesh: null, hoverRing: null,
+      unitMeshes: new Map(), fxPool: [], objRing: null, tunnelLine: null,
+      sharedSmokeGeo: new THREE.SphereGeometry(1, 10, 8),
+      sharedExpGeo: new THREE.SphereGeometry(1, 8, 6),
+      sharedHpGeo: new THREE.PlaneGeometry(1.0, 0.14),
+      hpBgMat: new THREE.MeshBasicMaterial({ color: 0x0b0f14, transparent: true, opacity: 0.72, side: THREE.DoubleSide }),
+      hpOkMat: new THREE.MeshBasicMaterial({ color: 0x3dd68c, side: THREE.DoubleSide }),
+      hpLowMat: new THREE.MeshBasicMaterial({ color: 0xffd166, side: THREE.DoubleSide }),
+      hpRedMat: new THREE.MeshBasicMaterial({ color: 0xff5a3d, side: THREE.DoubleSide }),
+      ghostGeo: new THREE.RingGeometry(0.65, 0.85, 12),
+      ghostMat: new THREE.MeshBasicMaterial({ color: 0xffb703, transparent: true, opacity: 0.62, side: THREE.DoubleSide }),
+      downGeo: new THREE.RingGeometry(0.72, 0.96, 16),
+      downMat: new THREE.MeshBasicMaterial({ color: 0x3dd68c, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+      raycaster: new THREE.Raycaster(), groundPlane: new THREE.Plane(new THREE.Vector3(0, 1, 0), 0),
+    };
+
+    const hoverRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.1, 1.28, 8),
+      new THREE.MeshBasicMaterial({ color: 0x2ee6d6, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+    );
+    hoverRing.rotation.x = -Math.PI / 2; hoverRing.visible = false;
+    scene.add(hoverRing); t3.hoverRing = hoverRing;
+
+    window.addEventListener('resize', () => {
+      if (!t3) return;
+      t3.camera.aspect = window.innerWidth / window.innerHeight;
+      t3.camera.updateProjectionMatrix();
+      t3.renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    cv3.addEventListener('contextmenu', (e) => e.preventDefault());
+    const raycastWorld3D = (cx, cy) => {
+      const ndc = new THREE.Vector2((cx / window.innerWidth) * 2 - 1, -(cy / window.innerHeight) * 2 + 1);
+      t3.raycaster.setFromCamera(ndc, t3.camera);
+      if (t3.hgMesh) {
+        const hgHits = t3.raycaster.intersectObject(t3.hgMesh);
+        if (hgHits.length > 0 && hgHits[0].point.y > 1.5) return d3ToWorld(hgHits[0].point.x, hgHits[0].point.z);
+      }
+      const gp = new THREE.Vector3();
+      if (t3.raycaster.ray.intersectPlane(t3.groundPlane, gp)) return d3ToWorld(gp.x, gp.z);
+      return null;
+    };
+    t3.raycastWorld3D = raycastWorld3D;
+    cv3.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return; // Right-drag reserved for camera pan!
+      if (!view3D || !state || state.phase === 'END') return;
+      ensureAudio();
+      const p = raycastWorld3D(e.clientX, e.clientY);
+      if (!p) return;
+      if (activeTool === 'smoke') { dispatch({ type: 'CALL_SMOKE', x: p.x, y: p.y }); activeTool = null; return; }
+      if (activeTool === 'missile') { dispatch({ type: 'CALL_MISSILE', x: p.x, y: p.y }); activeTool = null; return; }
+      const snapped = snapSector(p.x, p.y);
+      if (!snapped.sectorId && !e.shiftKey) { deployDraft = null; activeSlot = null; renderDeployPopover(); return; }
+      openDeployPreview(snapped, e.clientX, e.clientY);
+    });
+
+    rebuild3DMap();
+    return true;
+  }
+
+  function clearGroupDispose(grp) {
+    const seenGeo = new Set();
+    const seenMat = new Set();
+    while (grp.children.length) {
+      const ch = grp.children.pop();
+      if (ch.geometry && !ch.userData.sharedGeo && !seenGeo.has(ch.geometry) && ch.geometry.dispose) {
+        seenGeo.add(ch.geometry); ch.geometry.dispose();
+      }
+      if (ch.material && !ch.userData.sharedMat) {
+        const mats = Array.isArray(ch.material) ? ch.material : [ch.material];
+        for (const m of mats) {
+          if (m && !seenMat.has(m) && m.dispose) { seenMat.add(m); m.dispose(); }
+        }
+      }
+    }
+  }
+
+  function rebuild3DMap() {
+    if (!t3) return;
+    t3.groundTex.needsUpdate = true;
+    clearGroupDispose(t3.staticGroup);
+    const isUrban = currentMapId === 'slice_02_siege_alley';
+
+    // 3D Walls & Concrete Barriers
+    const wallMat = new THREE.MeshStandardMaterial({ color: isUrban ? 0x5c646d : 0x7a7060, roughness: 0.88 });
+    const capMat = new THREE.MeshStandardMaterial({ color: isUrban ? 0x8b949e : 0x9c907b, roughness: 0.78 });
+    for (const w of DATA_SCHEMA.map.walls) {
+      const h = isUrban ? 2.1 : 1.7;
+      const geo = new THREE.BoxGeometry(w.w * 0.05, h, w.h * 0.05);
+      const mesh = new THREE.Mesh(geo, [wallMat, wallMat, capMat, wallMat, wallMat, wallMat]);
+      mesh.position.set(wxTo3D(w.x + w.w / 2), h / 2, wyTo3D(w.y + w.h / 2));
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      t3.staticGroup.add(mesh);
+    }
+
+    // 3D High Ground (+1) Slab
+    const hg = DATA_SCHEMA.map.highGround;
+    const hgMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(hg.w * 0.05, 1.85, hg.h * 0.05),
+      new THREE.MeshStandardMaterial({ color: isUrban ? 0x454d56 : 0x46515c, roughness: 0.86 })
+    );
+    hgMesh.position.set(wxTo3D(hg.x + hg.w / 2), 0.92, wyTo3D(hg.y + hg.h / 2));
+    hgMesh.castShadow = true; hgMesh.receiveShadow = true;
+    t3.hgMesh = hgMesh;
+    t3.staticGroup.add(hgMesh);
+    const hgRim = new THREE.Mesh(
+      new THREE.BoxGeometry(hg.w * 0.05 + 0.25, 0.16, hg.h * 0.05 + 0.25),
+      new THREE.MeshStandardMaterial({ color: isUrban ? 0x7c8794 : 0x8f8572, roughness: 0.72 })
+    );
+    hgRim.position.set(wxTo3D(hg.x + hg.w / 2), 1.88, wyTo3D(hg.y + hg.h / 2));
+    hgRim.receiveShadow = true;
+    t3.staticGroup.add(hgRim);
+
+    // Zipline Cable
+    const zl = DATA_SCHEMA.map.zipline;
+    const zPts = [
+      new THREE.Vector3(wxTo3D(zl.a.x), 0.6, wyTo3D(zl.a.y)),
+      new THREE.Vector3(wxTo3D(zl.b.x), 2.1, wyTo3D(zl.b.y)),
+    ];
+    t3.staticGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(zPts), new THREE.LineBasicMaterial({ color: 0x2ee6d6 })));
+
+    // Tunnel (-1) path line
+    const tp = DATA_SCHEMA.map.tunnel.path.map((pt) => new THREE.Vector3(wxTo3D(pt.x), 0.08, wyTo3D(pt.y)));
+    t3.tunnelLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(tp), new THREE.LineBasicMaterial({ color: 0x2ee6d6, transparent: true, opacity: 0.45 }));
+    t3.staticGroup.add(t3.tunnelLine);
+
+    // Objective A Ring
+    const obj = DATA_SCHEMA.map.objective;
+    const objRing = new THREE.Mesh(
+      new THREE.RingGeometry(obj.r * 0.047, obj.r * 0.052, 40),
+      new THREE.MeshBasicMaterial({ color: 0xffd166, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+    );
+    objRing.rotation.x = -Math.PI / 2;
+    objRing.position.set(wxTo3D(obj.x), 0.08, wyTo3D(obj.y));
+    t3.objRing = objRing;
+    t3.staticGroup.add(objRing);
+    t3.extraObjRings = [];
+    for (const od of (DATA_SCHEMA.map.objectives || [])) {
+      if (od.key === 'B') continue;
+      const rMesh = new THREE.Mesh(
+        new THREE.RingGeometry(od.r * 0.047, od.r * 0.052, 32),
+        new THREE.MeshBasicMaterial({ color: 0xff4d2e, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
+      );
+      rMesh.rotation.x = -Math.PI / 2;
+      rMesh.position.set(wxTo3D(od.x), od.layer === 1 ? 1.90 : 0.08, wyTo3D(od.y));
+      t3.extraObjRings.push({ key: od.key, mesh: rMesh });
+      t3.staticGroup.add(rMesh);
+    }
+
+    // Octagonal Tactical Sector Markers on 3D floor
+    for (const sec of DATA_SCHEMA.map.sectors) {
+      const sy = sec.layer === 1 ? 1.92 : 0.07;
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(1.15, 1.38, 8),
+        new THREE.MeshBasicMaterial({ color: sec.id === 'OBJ_A' ? 0xffd166 : (sec.layer === 1 ? 0x67e8f9 : 0xe2e8f0), side: THREE.DoubleSide, transparent: true, opacity: 0.52 })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(wxTo3D(sec.x), sy, wyTo3D(sec.y));
+      t3.staticGroup.add(ring);
+    }
+  }
+
+  function makeTank3D(team) {
+    const grp = new THREE.Group();
+    const hullCol = team === 'BLUE' ? 0x3b6ea5 : 0x8a4232;
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.9, 1.5), new THREE.MeshStandardMaterial({ color: hullCol, roughness: 0.65, metalness: 0.25 }));
+    hull.position.y = 0.52; hull.castShadow = true; hull.receiveShadow = true;
+    grp.add(hull);
+    const treadMat = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.95 });
+    for (const sz of [-0.72, 0.72]) {
+      const tr = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.48, 0.34), treadMat);
+      tr.position.set(0, 0.24, sz); tr.castShadow = true; grp.add(tr);
+    }
+    const turret = new THREE.Group();
+    turret.position.y = 1.08;
+    const tBox = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.52, 0.95), new THREE.MeshStandardMaterial({ color: hullCol, roughness: 0.55, metalness: 0.3 }));
+    tBox.castShadow = true; turret.add(tBox);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.85, 8), new THREE.MeshStandardMaterial({ color: 0x20262e, metalness: 0.5 }));
+    barrel.rotation.z = -Math.PI / 2; barrel.position.set(1.15, 0.06, 0); barrel.castShadow = true; turret.add(barrel);
+    grp.add(turret);
+    grp.userData.turret = turret;
+    return grp;
+  }
+
+  function render3D() {
+    if (!t3 || !state) return;
+    t3.objRing.material.color.setHex(state.objOwner === 'BLUE' ? 0x2d8eff : (state.objOwner === 'RED' ? 0xff4d2e : 0xffd166));
+    if (t3.extraObjRings && state.objStates) {
+      for (const er of t3.extraObjRings) {
+        const os = state.objStates.find((x) => x.key === er.key);
+        if (os) er.mesh.material.color.setHex(os.owner === 'BLUE' ? 0x2d8eff : (os.owner === 'RED' ? 0xff4d2e : 0xffd166));
+      }
+    }
+    if (t3.tunnelLine) t3.tunnelLine.material.opacity = xray ? 0.95 : 0.22;
+
+    const aliveIds = new Set();
+    for (const sq of state.squads) {
+      for (const u of sq.units) {
+        if (u.status === 'DEAD') continue;
+        if (sq.team === 'RED' && state.phase !== 'END' && !isVisibleToTeam(state, u, 'BLUE')) {
+          const prev = t3.unitMeshes.get(u.id);
+          if (prev) prev.visible = false;
+          continue;
+        }
+        aliveIds.add(u.id);
+        let obj = t3.unitMeshes.get(u.id);
+        if (!obj) {
+          if (u.isTank) {
+            obj = makeTank3D(u.team);
+          } else {
+            const mat = new THREE.SpriteMaterial({ map: getStandeeTexture(u.team, u.role, u.status === 'DOWNED'), transparent: true });
+            obj = new THREE.Sprite(mat);
+            obj.scale.set(1.55, 2.32, 1);
+            obj.userData.downed = (u.status === 'DOWNED');
+          }
+          t3.scene.add(obj);
+          t3.unitMeshes.set(u.id, obj);
+        }
+        const uy = u.layer === 1 ? 1.88 : (u.layer === -1 ? -0.35 : 0);
+        if (u.isTank) {
+          obj.position.set(wxTo3D(u.x), uy, wyTo3D(u.y));
+          obj.rotation.y = -(u.hullAngle || 0);
+          obj.userData.turret.rotation.y = -((u.turretAngle || 0) - (u.hullAngle || 0));
+          obj.visible = true;
+        } else {
+          const isD = (u.status === 'DOWNED');
+          if (obj.userData.downed !== isD) {
+            obj.material.map = getStandeeTexture(u.team, u.role, isD);
+            obj.material.needsUpdate = true;
+            obj.userData.downed = isD;
+          }
+          obj.visible = true;
+          obj.position.set(wxTo3D(u.x), uy + (isD ? 0.48 : 1.05), wyTo3D(u.y));
+          obj.material.opacity = u.layer === -1 ? (xray ? 0.9 : 0.25) : 1.0;
+        }
+      }
+    }
+    for (const [id, obj] of t3.unitMeshes.entries()) {
+      if (!aliveIds.has(id)) { t3.scene.remove(obj); t3.unitMeshes.delete(id); }
+    }
+
+    // Dynamic FX (smokes, explosions, tracers, missiles)
+    clearGroupDispose(t3.dynGroup);
+    for (const sm of state.smokes) {
+      const sr = sm.r * 0.042;
+      const m = new THREE.Mesh(
+        t3.sharedSmokeGeo,
+        new THREE.MeshLambertMaterial({ color: 0xd8dee4, transparent: true, opacity: clamp(sm.ttl / 3, 0, 0.58) })
+      );
+      m.position.set(wxTo3D(sm.x), 1.1, wyTo3D(sm.y));
+      m.scale.set(sr, sr * 0.55, sr); m.userData.sharedGeo = true;
+      t3.dynGroup.add(m);
+    }
+    for (const ex of state.explosions) {
+      const k = 1 - ex.ttl / (ex.maxTtl || 0.4);
+      const er = ex.r * 0.045 * (0.4 + k * 0.9);
+      const m = new THREE.Mesh(
+        t3.sharedExpGeo,
+        new THREE.MeshBasicMaterial({ color: k < 0.45 ? 0xffd166 : 0xff5a2e, transparent: true, opacity: clamp(1 - k, 0, 0.9) })
+      );
+      m.position.set(wxTo3D(ex.x), 0.7, wyTo3D(ex.y));
+      m.scale.set(er, er, er); m.userData.sharedGeo = true;
+      t3.dynGroup.add(m);
+    }
+    for (const tr of state.tracers) {
+      const pts = [new THREE.Vector3(wxTo3D(tr.x1), 1.05, wyTo3D(tr.y1)), new THREE.Vector3(wxTo3D(tr.x2), 1.05, wyTo3D(tr.y2))];
+      t3.dynGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: tr.color })));
+    }
+    for (const mi of state.missiles) {
+      const mr = new THREE.Mesh(
+        new THREE.RingGeometry(mi.r * 0.046, mi.r * 0.052, 32),
+        new THREE.MeshBasicMaterial({ color: 0xff4d2e, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+      );
+      mr.rotation.x = -Math.PI / 2;
+      mr.position.set(wxTo3D(mi.x), 0.14, wyTo3D(mi.y));
+      t3.dynGroup.add(mr);
+    }
+    // 3D Fog-of-War last-seen ghost pings (4.5s) & downed-ally rescue rings
+    for (const sq of state.squads) {
+      for (const u of sq.units) {
+        if (u.status === 'DEAD') continue;
+        if (u.team === 'RED' && state.phase !== 'END' && !isVisibleToTeam(state, u, 'BLUE')) {
+          if (u.lastSeenT > 0 && state.time - u.lastSeenT <= 4.5) {
+            const gm = new THREE.Mesh(t3.ghostGeo, t3.ghostMat);
+            gm.userData.sharedGeo = true; gm.userData.sharedMat = true;
+            gm.rotation.x = -Math.PI / 2;
+            gm.position.set(wxTo3D(u.lastSeenX), u.layer === 1 ? 1.92 : 0.12, wyTo3D(u.lastSeenY));
+            t3.dynGroup.add(gm);
+          }
+        } else if (u.team === 'BLUE' && u.status === 'DOWNED') {
+          const dm = new THREE.Mesh(t3.downGeo, t3.downMat);
+          dm.userData.sharedGeo = true; dm.userData.sharedMat = true;
+          dm.rotation.x = -Math.PI / 2;
+          dm.position.set(wxTo3D(u.x), u.layer === 1 ? 1.92 : 0.12, wyTo3D(u.y));
+          t3.dynGroup.add(dm);
+        }
+      }
+    }
+    // Lightweight 3D overhead micro HP bars (shared geo + shared mats + camera-local offset)
+    for (const sq of state.squads) {
+      for (const u of sq.units) {
+        if (u.status !== 'ALIVE' || (u.layer === -1 && !xray)) continue;
+        if (u.team === 'RED' && state.phase !== 'END' && !isVisibleToTeam(state, u, 'BLUE')) continue;
+        const pct = clamp(u.hp / (u.maxHp || 100), 0.05, 1);
+        const uy = (u.layer === 1 ? 1.88 : (u.layer === -1 ? -0.35 : 0)) + (u.isTank ? 2.15 : 2.35);
+        const wFull = u.isTank ? 1.8 : 1.0;
+        const wFg = u.isTank ? 1.72 : 0.92;
+        const bg = new THREE.Mesh(t3.sharedHpGeo, t3.hpBgMat);
+        bg.userData.sharedGeo = true; bg.userData.sharedMat = true;
+        bg.position.set(wxTo3D(u.x), uy, wyTo3D(u.y));
+        bg.lookAt(t3.camera.position);
+        bg.scale.set(wFull, 1, 1);
+        t3.dynGroup.add(bg);
+        const fgMat = u.team === 'BLUE' ? (pct < 0.35 ? t3.hpLowMat : t3.hpOkMat) : t3.hpRedMat;
+        const fg = new THREE.Mesh(t3.sharedHpGeo, fgMat);
+        fg.userData.sharedGeo = true; fg.userData.sharedMat = true;
+        fg.position.copy(bg.position);
+        fg.lookAt(t3.camera.position);
+        fg.translateX(-((1 - pct) * wFg * 0.5));
+        fg.translateZ(0.02);
+        fg.scale.set(wFg * pct, 0.72, 1);
+        t3.dynGroup.add(fg);
+      }
+    }
+
+    // Subtle camera shake
+    const sx = shake > 0 ? (Math.random() * 2 - 1) * shake * 0.06 : 0;
+    const sz = shake > 0 ? (Math.random() * 2 - 1) * shake * 0.06 : 0;
+    // Update selected squad highlight ring + facing cone on 3D floor
+    const selSq = state.squads.find((s) => s.id === selectedSquadId && s.team === 'BLUE');
+    if (selSq && selSq.units.some((u) => u.status === 'ALIVE')) {
+      const lead = selSq.units.find((u) => u.status === 'ALIVE');
+      const sy = lead.layer === 1 ? 1.93 : 0.09;
+      t3.selRing.visible = true;
+      t3.selRing.position.set(wxTo3D(lead.x), sy, wyTo3D(lead.y));
+      t3.fovCone.visible = true;
+      t3.fovCone.position.set(wxTo3D(lead.x), sy - 0.01, wyTo3D(lead.y));
+      t3.fovCone.rotation.z = -(selSq.order.facing ?? 0);
+    } else {
+      t3.selRing.visible = false;
+      t3.fovCone.visible = false;
+    }
+    // Update enemy tank weak-spot arc (flanking indicator)
+    const rTk = state.squads.find((s) => s.team === 'RED' && s.type === 'TANK');
+    const rTkU = rTk && rTk.units[0] && rTk.units[0].status === 'ALIVE' ? rTk.units[0] : null;
+    if (rTkU && (state.phase === 'END' || isVisibleToTeam(state, rTkU, 'BLUE'))) {
+      t3.weakArc.visible = true;
+      t3.weakArc.position.set(wxTo3D(rTkU.x), 0.11, wyTo3D(rTkU.y));
+      t3.weakArc.rotation.z = -(rTkU.hullAngle ?? Math.PI);
+    } else {
+      t3.weakArc.visible = false;
+    }
+    // Dynamic diorama pitch: tilts slightly lower when zoomed in so 2.5D standees pop!
+    const zf = clamp(cameraZoom, 0.72, 1.95);
+    const camDist = 1.0 / zf;
+    const pitchTilt = clamp((zf - 1.0) * 0.28, -0.06, 0.24);
+    const px3 = -cameraPanX * 0.045;
+    const pz3 = -cameraPanY * 0.045;
+    t3.camera.position.set(px3 + sx, (40 - pitchTilt * 18) * camDist + 3, (33 + pitchTilt * 14) * camDist + sz);
+    t3.camera.lookAt(px3, 0.4, pz3 + 1.5);
+    t3.renderer.render(t3.scene, t3.camera);
+  }
+
+  function syncViewLOD() {
+    const want3D = viewMode === '3D' || (viewMode === 'AUTO' && (view3D ? cameraZoom > ZOOM_3D_OUT : cameraZoom >= ZOOM_3D_IN));
+    if (want3D && !view3D) {
+      if (init3D()) {
+        view3D = true;
+        canvas.style.display = 'none';
+        t3.cv3.style.display = 'block';
+      } else {
+        view3D = false;
+        if (!_offline3DWarned) {
+          _offline3DWarned = true;
+          alertText = '3D 渲染器离线不可用，已保持 2D 平面沙盘'; alertTimer = 2.6; alertUrgent = true;
+        }
+        if (viewMode === '3D') viewMode = '2D';
+      }
+    } else if (!want3D && view3D) {
+      view3D = false;
+      canvas.style.display = 'block';
+      if (t3) t3.cv3.style.display = 'none';
+    }
+    const b = document.getElementById('btn-view3d');
+    if (b) {
+      const label = viewMode === 'AUTO' ? (view3D ? '自动·3D' : '自动·2D') : viewMode;
+      b.textContent = `${label} ${cameraZoom.toFixed(1)}x`;
+      b.classList.toggle('active', viewMode === 'AUTO' || view3D);
+    }
+  }
+
+  function toggleView3D() {
+    viewMode = viewMode === 'AUTO' ? '3D' : (viewMode === '3D' ? '2D' : 'AUTO');
+    if (viewMode === '3D' && cameraZoom < ZOOM_3D_IN) cameraZoom = 1.28;
+    if (viewMode === '2D' && cameraZoom > ZOOM_3D_OUT) cameraZoom = 1.0;
+    clampPan();
+    syncViewLOD();
+    sfx('hit');
+  }
+
+  // Right-drag & WASD map pan when zoomed in
+  let panDrag = null;
+  window.addEventListener('pointerdown', (e) => { if (e.button === 2) panDrag = { x: e.clientX, y: e.clientY }; });
+  window.addEventListener('pointermove', (e) => {
+    if (panDrag) {
+      cameraPanX += (e.clientX - panDrag.x);
+      cameraPanY += (e.clientY - panDrag.y);
+      clampPan();
+      panDrag = { x: e.clientX, y: e.clientY };
+    }
+    if (view3D && t3 && t3.hoverRing && t3.raycastWorld3D) {
+      const pw = t3.raycastWorld3D(e.clientX, e.clientY);
+      if (pw) {
+        const sn = snapSector(pw.x, pw.y);
+        t3.hoverRing.visible = !!sn.sectorId;
+        if (sn.sectorId) t3.hoverRing.position.set(wxTo3D(sn.x), sn.layer === 1 ? 1.94 : 0.1, wyTo3D(sn.y));
+      }
+    }
+  });
+  let rmbDownPos = null;
+  window.addEventListener('pointerdown', (e) => { if (e.button === 2) rmbDownPos = { x: e.clientX, y: e.clientY }; });
+  window.addEventListener('pointerup', (e) => {
+    if (e.button === 2 && rmbDownPos && state && state.phase !== 'END') {
+      const moved = Math.hypot(e.clientX - rmbDownPos.x, e.clientY - rmbDownPos.y);
+      if (moved < 6) {
+        const p = (view3D && t3 && t3.raycastWorld3D) ? t3.raycastWorld3D(e.clientX, e.clientY) : screenToWorld(e.clientX, e.clientY);
+        if (p) {
+          if (allSquadsMode) {
+            const offsets = [[0,-42],[-38,0],[38,0],[0,42],[-22,22]];
+            for (let si = 0; si < 5; si++) {
+              const ox = offsets[si][0], oy = offsets[si][1];
+              dispatch({ type: 'ASSIGN_SECTOR', sqId: si, x: clamp(p.x + ox, 36, W - 36), y: clamp(p.y + oy, 36, H - 36) });
+            }
+            alertText = `全队协同推进 → (${Math.round(p.x)}, ${Math.round(p.y)})`;
+          } else {
+            dispatch({ type: 'ASSIGN_SECTOR', sqId: selectedSquadId, x: clamp(p.x, 36, W - 36), y: clamp(p.y, 36, H - 36) });
+            alertText = `机动 → (${Math.round(p.x)}, ${Math.round(p.y)})`;
+          }
+          sfx('hit');
+          if (state.flashes) state.flashes.push({ x: p.x, y: p.y, r: allSquadsMode ? 38 : 22, color: '#2EE6D6', ttl: 0.35 });
+          alertTimer = 1.2; alertUrgent = false;
+        }
+      }
+    }
+    panDrag = null; rmbDownPos = null;
+  });
+  window.addEventListener('keydown', (e) => {
+    if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+    const k = e.key.toLowerCase();
+    const pstep = 34;
+    if (k === 'w') { cameraPanY += pstep; clampPan(); }
+    else if (k === 's') { cameraPanY -= pstep; clampPan(); }
+    else if (k === 'a') { cameraPanX += pstep; clampPan(); }
+    else if (k === 'd') { cameraPanX -= pstep; clampPan(); }
+  });
+
+  window.addEventListener('wheel', (e) => {
+    if (!state || !document.getElementById('modal-prep').classList.contains('hidden')) return;
+    if (e.target && e.target.closest && (e.target.closest('#tech-drawer') || e.target.closest('#deploy-popover'))) return;
+    const prev3D = view3D;
+    cameraZoom = clamp(cameraZoom + (e.deltaY < 0 ? 0.14 : -0.14), 0.72, 1.95);
+    clampPan();
+    syncViewLOD();
+    if (prev3D !== view3D) {
+      alertText = view3D ? '已放大至战术比例 → 自动切换 3D 场景 + 2.5D 人物' : '已缩小至战略比例 → 自动切换 2D 平面沙盘';
+      alertTimer = 1.8; alertUrgent = false;
+    }
+  }, { passive: true });
+  const btn3d = document.getElementById('btn-view3d');
+  if (btn3d) btn3d.addEventListener('click', toggleView3D);
+  window.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() === 'v' && !(document.activeElement && document.activeElement.tagName === 'INPUT')) toggleView3D();
+  });
+
+  function loop(ts) {
+    if (!lastTs) lastTs = ts;
+    const dt = Math.min(0.1, (ts - lastTs) / 1000); lastTs = ts;
+    if (alertTimer > 0) alertTimer = Math.max(0, alertTimer - dt);
+    if (shake > 0) shake = Math.max(0, shake - dt * 16);
+    if (state) {
+      accum += dt * state.speed;
+      while (accum >= FIXED_DT) {
+        stepSim(state, FIXED_DT);
+        accum -= FIXED_DT;
+      }
+      drainEvents();
+      if (view3D && t3) render3D(); else render();
+      if (state.tick % 4 === 0 || state.paused) renderHUD();
+      if (state.tick % 8 === 0 && !document.getElementById('tech-drawer').classList.contains('hidden')) renderTechDrawer();
+    }
+    rafId = requestAnimationFrame(loop);
+  }
+
+  window.onload = () => {
+    startMatch(2035);
+    renderLoadout();
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(loop);
+  };
+})();
+</script>
+</body>
+</html>
