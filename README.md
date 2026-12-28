@@ -14,3 +14,8 @@
 - [05_证据与版本差异.md](delta-command/v9.1-review/05_%E8%AF%81%E6%8D%AE%E4%B8%8E%E7%89%88%E6%9C%AC%E5%B7%AE%E5%BC%82.md)
 - [06_整改任务清单.csv](delta-command/v9.1-review/06_%E6%95%B4%E6%94%B9%E4%BB%BB%E5%8A%A1%E6%B8%85%E5%8D%95.csv)
 - [07_重点竞品表现与3D视角补充.md](delta-command/v9.1-review/07_%E9%87%8D%E7%82%B9%E7%AB%9E%E5%93%81%E8%A1%A8%E7%8E%B0%E4%B8%8E3D%E8%A7%86%E8%A7%92%E8%A1%A5%E5%85%85.md)
+
+## AI 协作与交接
+
+- [HANDOFF.md：候选状态与交接规范](HANDOFF.md)
+- 提交新版候选时，请更新 HANDOFF.md 并创建标题包含 READY_FOR_REVIEW 的非草稿 PR；按交接规范提交可验证证据。审查结论存入 `delta-command/reviews/`。
